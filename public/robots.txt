@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://spin71bet.ai.studio/sitemap.xml

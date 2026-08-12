@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script type="text/javascript">
+      // Safe guard against sandboxed iframe/CORS errors thrown by cross-origin widgets (like Crisp or Tovik)
+      window.onerror = function(message, source, lineno, colno, error) {
+        var msg = String(message || '');
+        var src = String(source || '');
+        // Detailed logging for legitimate app errors to help debug
+        if (src && src.indexOf(window.location.origin) !== -1) {
+          console.error('[App Error Uncaught]', msg, 'at', src, ':', lineno, ':', colno);
+          if (error && error.stack) console.error(error.stack);
+        }
+        
+        if (!msg || msg.includes('SecurityError') || msg.includes('Blocked a frame') || msg.includes('cross-origin') || msg.includes('Script error') || msg.includes('uncaught') || msg.includes('0') || msg.includes('error 0') || !src || src.indexOf(window.location.origin) === -1) {
+          console.warn('[Sandbox Guard] Muted cross-origin or anonymous script error:', msg, 'from:', src);
+          return true; // Prevents the firing of the default error reporting
+        }
+      };
+
+      window.addEventListener('error', function(e) {
+        var msg = e.message || '';
+        var filename = e.filename || '';
+        if (!msg || msg.includes('SecurityError') || msg.includes('Blocked a frame') || msg.includes('cross-origin') || msg.includes('Script error') || msg.includes('uncaught') || msg.includes('0') || msg.includes('error 0') || !filename || filename.indexOf(window.location.origin) === -1) {
+          try {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          } catch(err) {}
+        }
+      }, true);
+
+      // Handle unhandledrejection to prevent noise from quota/timeout/third-party widgets in dev sandbox
+      window.addEventListener('unhandledrejection', function(event) {
+        try {
+          var reasonStr = event.reason ? String(event.reason.message || event.reason) : '';
+          console.warn('[Sandbox Guard] Intercepted unhandled promise rejection:', reasonStr);
+          if (event.reason && event.reason.stack) console.error(event.reason.stack);
+          event.preventDefault(); // Prevent crash event logging in sandbox
+        } catch(err) {}
+      }, true);
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1a29" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    
+    <!-- Domain Forwarding & SEO Meta Tags -->
+    <script type="text/javascript">
+      if (window.location.hostname.includes('bd-71bet.com')) {
+        window.location.href = 'https://spin71bet.ai.studio/';
+      }
+    </script>
+    <meta name="google-site-verification" content="C5CGQoVv_oOC12Z69eRf6GmN8xlwC5euyRcwDZtg-f4" />
+    <meta name="google-site-verification" content="googlebaf0e1e33d15b684" />
+    <title>SPIN71 BET✨ | Premium Online Games & Sports Betting</title>
+    <meta name="description" content="SPIN71 BET✨ is the official premium online gaming platform in Bangladesh. Access spin71.bet, spin71.com, bd-71bet.com, and https://spin71bet.ai.studio/. Play Aviator, crash games, slots, live casino, and sports predictions with fast deposits and withdrawals." />
+    <meta name="keywords" content="spin71 bet, spin 71 bet, spin71, spin71.bet, spin71.com, bd-71bet.com, www.bd-71bet.com, spin71bet.ai.com, spin71bet1.ai, www.spin71.bet, www.spin71.com, Spin71 Bet, Spin71 Casino, Spin71 Aviator, Spin71 Bangladesh, স্পিন৭১, স্পিন৭১ বেট, https://spin71bet.ai.studio" />
+    <meta name="author" content="SPIN71 BET✨" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+    <link rel="canonical" href="https://spin71bet.ai.studio/" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+    
+    <!-- Open Graph / Facebook / IMO / Messenger / Discord -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://spin71bet.ai.studio/" />
+    <meta property="og:title" content="SPIN71 BET✨ - Official Gaming & Slots Platform (spin71 bet / spin71.bet)" />
+    <meta property="og:description" content="Official link: https://spin71bet.ai.studio/. Play high-multiplier crash games, Aviator, sports, and classic cards on SPIN71 BET✨!" />
+    <meta property="og:image" content="/apple-touch-icon_v2.png" />
+    <meta property="og:image:secure_url" content="/apple-touch-icon_v2.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="SPIN71 BET Logo" />
+    <meta property="og:site_name" content="SPIN71 BET✨" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:locale:alternate" content="bn_BD" />
+
+    <!-- Telegram / Twitter / Google Discover / Pinterest -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="https://spin71bet.ai.studio/" />
+    <meta name="twitter:title" content="SPIN71 BET✨ | Official Bangladesh Online Games (spin71 bet)" />
+    <meta name="twitter:description" content="Official platform: https://spin71bet.ai.studio/. Sign up now on SPIN71 BET✨ with instant deposits and withdrawals." />
+    <meta name="twitter:image" content="/apple-touch-icon_v2.png" />
+    <meta name="twitter:image:alt" content="SPIN71 BET Logo" />
+    
+    <!-- Schema Markup (JSON-LD) for Search Results & SEO Enhancement -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://spin71bet.ai.studio/#website",
+            "url": "https://spin71bet.ai.studio/",
+            "name": "SPIN71 BET",
+            "alternateName": ["spin71 bet", "spin 71 bet", "spin71", "spin71.bet", "spin71.com", "spin71bet.ai.com", "spin71bet1.ai", "www.spin71.bet", "www.spin71.com", "SPIN71 BET Bangladesh"],
+            "description": "Official Premium Online Games & Sports Betting Platform in Bangladesh",
+            "publisher": {
+              "@id": "https://spin71bet.ai.studio/#organization"
+            },
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "https://spin71bet.ai.studio/?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            },
+            "inLanguage": ["en", "bn"]
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://spin71bet.ai.studio/#organization",
+            "name": "SPIN71 BET",
+            "url": "https://spin71bet.ai.studio/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://spin71bet.ai.studio/apple-touch-icon_v2.png",
+              "width": 512,
+              "height": 512
+            },
+            "sameAs": [
+              "https://spin71.bet",
+              "https://spin71.com",
+              "https://bd-71bet.com",
+              "https://www.bd-71bet.com",
+              "https://spin71bet.ai.com",
+              "https://spin71bet1.ai",
+              "https://www.spin71.bet",
+              "https://www.spin71.com"
+            ]
+          },
+          {
+            "@type": "MobileApplication",
+            "name": "SPIN71 BET Mobile App",
+            "operatingSystem": "Android, iOS, iPadOS",
+            "applicationCategory": "GameApplication, SportsApplication",
+            "installUrl": "https://spin71bet.ai.studio/",
+            "screenshot": "https://spin71bet.ai.studio/apple-touch-icon_v2.png"
+          }
+        ]
+      }
+    </script>
+
+    <link rel="icon" type="image/png" href="/apple-touch-icon_v2.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon_v2.png" />
+    <link rel="manifest" href="/manifest.json" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "Spin71bet_Firebaseapp.com",
+  "description": "Premium Betting and Casino Platform - SPIN71.BET",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
