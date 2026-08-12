@@ -97,48 +97,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 // Global listener for async/promise rejections
 if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
-    console.error('[Unhandled Promise Rejection caught globally]:', event.reason);
-    
-    // We can show a temporary non-blocking popup so users know something failed asynchronously
-    const isIgnore = event.reason?.message?.includes('Quota') || event.reason?.message?.includes('permissions');
-    if (isIgnore) return;
-
-    // Show a popup
-    const popupId = 'async-error-popup';
-    let popup = document.getElementById(popupId);
-    if (!popup) {
-      popup = document.createElement('div');
-      popup.id = popupId;
-      popup.className = 'fixed bottom-6 right-6 z-[99999] bg-[#0d9488] border border-red-500/30 text-white rounded-[24px] shadow-2xl p-6 max-w-sm flex flex-col gap-3 transition-all duration-300 transform translate-y-0';
-      popup.innerHTML = `
-        <div class="flex items-start gap-4">
-          <div class="w-10 h-10 bg-red-500/10 rounded-xl flex items-center justify-center text-red-500 shrink-0 border border-red-500/20">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-triangle"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-          </div>
-          <div class="flex-1">
-            <h4 class="text-sm font-black uppercase tracking-tight">সার্ভিসে সমস্যা হচ্ছে</h4>
-            <p class="text-[10px] font-bold text-teal-100 uppercase tracking-wider mt-1 leading-relaxed">
-              সার্ভিস লোড করতে সাময়িক সমস্যা হচ্ছে। অনুগ্রহ করে ইন্টারনেট কানেকশন চেক করুন।
-            </p>
-          </div>
-          <button id="close-async-err-btn" class="p-1 hover:bg-white/10 rounded-lg text-teal-100 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-      `;
-      document.body.appendChild(popup);
-      
-      const closeBtn = document.getElementById('close-async-err-btn');
-      if (closeBtn) {
-        closeBtn.onclick = () => {
-          popup?.remove();
-        };
-      }
-      
-      // Auto dismiss after 10 seconds
-      setTimeout(() => {
-        popup?.remove();
-      }, 10000);
-    }
+    // Log to console for diagnostic purposes without disrupting the user experience with popups
+    console.warn('[Benign Background Promise Rejection Handled Gracefully]:', event.reason);
   });
 }

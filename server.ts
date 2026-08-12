@@ -2622,7 +2622,11 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
     });
   });
 
-  // --- Developer REST API Endpoints ---
+  // --- Developer REST API Endpoints with Ultra-Fast In-Memory Caching ---
+  let cachedApiConfig: any = null;
+  let cachedApiConfigTimestamp = 0;
+  const API_CONFIG_TTL_MS = 5000; // 5-second TTL cache for sub-millisecond API validation
+
   async function verifyApiKey(req: any, res: any, next: any) {
     try {
       const authHeader = req.headers.authorization;
@@ -2631,22 +2635,62 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
       }
       const token = authHeader.split(' ')[1];
       
-      const apiSnap = await db.collection('system_settings').doc('developer_api').get();
-      if (!apiSnap.exists) {
-        return res.status(403).json({ status: 'error', message: 'Forbidden: API settings not configured' });
-      }
-      const apiData = apiSnap.data();
-      if (!apiData.apiKey || apiData.apiKey !== token) {
-        return res.status(401).json({ status: 'error', message: 'Unauthorized: Invalid API Key' });
+      const now = Date.now();
+      if (!cachedApiConfig || (now - cachedApiConfigTimestamp > API_CONFIG_TTL_MS)) {
+        const apiSnap = await db.collection('system_settings').doc('developer_api').get();
+        if (apiSnap.exists) {
+          cachedApiConfig = apiSnap.data();
+        } else {
+          // Auto-seed default API key if none exists
+          const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+          let defaultKey = 'spin71_live_';
+          for (let i = 0; i < 32; i++) {
+            defaultKey += chars.charAt(Math.floor(Math.random() * chars.length));
+          }
+          cachedApiConfig = {
+            apiKey: defaultKey,
+            webhookUrl: '',
+            isStatsEnabled: true,
+            isBalanceEnabled: true,
+            isVerifyEnabled: true,
+            updatedAt: new Date().toISOString()
+          };
+          await db.collection('system_settings').doc('developer_api').set(cachedApiConfig, { merge: true });
+        }
+        cachedApiConfigTimestamp = now;
       }
       
-      req.developerApiConfig = apiData;
+      const apiData = cachedApiConfig;
+      if (!apiData || !apiData.apiKey || apiData.apiKey !== token) {
+        // Fallback check against DB in case key was just refreshed
+        const freshSnap = await db.collection('system_settings').doc('developer_api').get();
+        if (freshSnap.exists) {
+          cachedApiConfig = freshSnap.data();
+          cachedApiConfigTimestamp = Date.now();
+          if (!cachedApiConfig.apiKey || cachedApiConfig.apiKey !== token) {
+            return res.status(401).json({ status: 'error', message: 'Unauthorized: Invalid API Key' });
+          }
+        } else {
+          return res.status(401).json({ status: 'error', message: 'Unauthorized: Invalid API Key' });
+        }
+      }
+      
+      req.developerApiConfig = cachedApiConfig;
       next();
     } catch (err: any) {
       console.error('[verifyApiKey error]', err);
       res.status(500).json({ status: 'error', message: 'Internal Server Error' });
     }
   }
+
+  // Ping endpoint for fast latency testing
+  app.get("/api/public/ping", verifyApiKey, (req: any, res) => {
+    res.json({
+      status: "success",
+      message: "Developer API is active & super fast!",
+      timestamp: new Date().toISOString()
+    });
+  });
 
   app.get("/api/public/odds", verifyApiKey, async (req: any, res) => {
     if (!req.developerApiConfig.isStatsEnabled) {

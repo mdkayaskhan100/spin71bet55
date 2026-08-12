@@ -26,9 +26,9 @@ export default function GlobalLoader({
   const [autoShowRetry, setAutoShowRetry] = useState(false);
 
   useEffect(() => {
-    // Reduced duration to ~3.5 seconds (3500ms) for fast responsive loading
-    const intervalMs = 40;
-    const totalSteps = 3500 / intervalMs; // 87 steps
+    // Super fast responsive loading (~0.5 seconds for instant entry)
+    const intervalMs = 20;
+    const totalSteps = 500 / intervalMs; // 25 steps
     const stepIncrement = 100 / totalSteps;
 
     const timer = setInterval(() => {

@@ -796,7 +796,7 @@ export default function App() {
     setIsTabLoading(true);
     setTimeout(() => {
       setIsTabLoading(false);
-    }, 450);
+    }, 100);
   };
   
   const handleLogout = async () => {

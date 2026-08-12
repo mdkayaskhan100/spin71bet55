@@ -32,8 +32,20 @@ export default function DeveloperApiTab({ showToast }: DeveloperApiTabProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [activeLang, setActiveLang] = useState<'curl' | 'javascript' | 'python'>('curl');
   const [copiedText, setCopiedText] = useState('');
+  const [isTestingSpeed, setIsTestingSpeed] = useState(false);
+  const [speedTestResult, setSpeedTestResult] = useState<{ latency: number; success: boolean; msg: string } | null>(null);
 
-  // Load API Configuration
+  // Helper to create random key
+  const createKeyString = () => {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    let result = 'spin71_live_';
+    for (let i = 0; i < 32; i++) {
+      result += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return result;
+  };
+
+  // Load API Configuration & auto-persist key if missing
   useEffect(() => {
     const loadApiSettings = async () => {
       try {
@@ -41,14 +53,29 @@ export default function DeveloperApiTab({ showToast }: DeveloperApiTabProps) {
         const apiSnap = await getDoc(apiRef);
         if (apiSnap.exists()) {
           const data = apiSnap.data();
-          if (data.apiKey) setApiKey(data.apiKey);
+          if (data.apiKey) {
+            setApiKey(data.apiKey);
+          } else {
+            const newKey = createKeyString();
+            setApiKey(newKey);
+            await setDoc(apiRef, { apiKey: newKey, isStatsEnabled: true, isBalanceEnabled: true, isVerifyEnabled: true, updatedAt: new Date().toISOString() }, { merge: true });
+          }
           if (data.webhookUrl) setWebhookUrl(data.webhookUrl);
           if (data.isStatsEnabled !== undefined) setIsStatsEnabled(data.isStatsEnabled);
           if (data.isBalanceEnabled !== undefined) setIsBalanceEnabled(data.isBalanceEnabled);
           if (data.isVerifyEnabled !== undefined) setIsVerifyEnabled(data.isVerifyEnabled);
         } else {
-          // Generate default API key if none exists
-          generateNewApiKey(false);
+          // Auto create & save default key immediately so API is active right away
+          const newKey = createKeyString();
+          setApiKey(newKey);
+          await setDoc(apiRef, {
+            apiKey: newKey,
+            webhookUrl: '',
+            isStatsEnabled: true,
+            isBalanceEnabled: true,
+            isVerifyEnabled: true,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
         }
       } catch (err) {
         console.error("Failed to load developer API settings:", err);
@@ -58,14 +85,58 @@ export default function DeveloperApiTab({ showToast }: DeveloperApiTabProps) {
   }, [db]);
 
   const generateNewApiKey = (showSuccessToast = true) => {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let result = 'spin71_live_';
-    for (let i = 0; i < 32; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    setApiKey(result);
+    const newKey = createKeyString();
+    setApiKey(newKey);
     if (showSuccessToast) {
-      showToast('নতুন এপিআই কী জেনারেট করা হয়েছে! এটি সংরক্ষণ করতে সেভ করুন।', 'info');
+      showToast('নতুন এপিআই কী জেনারেট করা হয়েছে! এটি অ্যাক্টিভ করতে নিচে সেভ করুন।', 'info');
+    }
+    return newKey;
+  };
+
+  // Test API Latency & Speed
+  const handleTestApiSpeed = async () => {
+    if (!apiKey) {
+      showToast('প্রথমে একটি এপিআই কী সেট বা জেনারেট করুন!', 'warning');
+      return;
+    }
+    setIsTestingSpeed(true);
+    setSpeedTestResult(null);
+    const startTime = performance.now();
+    try {
+      const res = await fetch(`${window.location.origin}/api/public/ping`, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${apiKey}`
+        }
+      });
+      const endTime = performance.now();
+      const latency = Math.round(endTime - startTime);
+      const data = await res.json();
+      
+      if (res.ok && data.status === 'success') {
+        setSpeedTestResult({
+          latency,
+          success: true,
+          msg: `⚡ সুপার ফাস্ট সচল! রেসপন্স টাইম: ${latency}ms`
+        });
+        showToast(`এপিআই কানেকশন সফল! গতি: ${latency}ms`, 'success');
+      } else {
+        setSpeedTestResult({
+          latency,
+          success: false,
+          msg: data.message || 'এপিআই রেসপন্স ব্যর্থ হয়েছে'
+        });
+        showToast(data.message || 'এপিআই কানেকশন টেস্ট ব্যর্থ হয়েছে', 'error');
+      }
+    } catch (err: any) {
+      setSpeedTestResult({
+        latency: 0,
+        success: false,
+        msg: 'নেটওয়ার্ক কানেকশন ফেইল্ড'
+      });
+      showToast('নেটওয়ার্ক অথবা এপিআই সার্ভার কানেকশনে সমস্যা', 'error');
+    } finally {
+      setIsTestingSpeed(false);
     }
   };
 
@@ -247,13 +318,37 @@ print(response.json())`;
                 </div>
               </div>
 
-              <button 
-                onClick={() => generateNewApiKey(true)}
-                className="w-full py-4.5 bg-white/5 hover:bg-white/10 border border-white/10 text-teal-300 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
-              >
-                <RefreshCw size={12} />
-                নতুন কী জেনারেট করুন / Re-Generate Key
-              </button>
+              <div className="pt-2 flex flex-col gap-2">
+                <button 
+                  onClick={() => generateNewApiKey(true)}
+                  className="w-full py-3.5 bg-white/5 hover:bg-white/10 border border-white/10 text-teal-300 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
+                >
+                  <RefreshCw size={12} />
+                  নতুন কী জেনারেট করুন / Re-Generate Key
+                </button>
+
+                <button 
+                  disabled={isTestingSpeed}
+                  onClick={handleTestApiSpeed}
+                  className="w-full py-3.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
+                >
+                  {isTestingSpeed ? <RefreshCw className="animate-spin" size={12} /> : <Cpu size={12} />}
+                  ⚡ এপিআই স্পিড টেস্ট করুন / Test Speed
+                </button>
+              </div>
+
+              {speedTestResult && (
+                <div className={`p-4 rounded-2xl border text-[11px] font-bold ${speedTestResult.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="uppercase tracking-wider">{speedTestResult.msg}</span>
+                    {speedTestResult.success && (
+                      <span className="px-2 py-0.5 bg-emerald-500 text-black text-[9px] font-black rounded-md">
+                        {speedTestResult.latency}ms
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

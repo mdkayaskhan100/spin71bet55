@@ -48,7 +48,7 @@ Our official Telegram is @Spin71bot.`;
     if (ai) {
       try {
         const response = await ai.models.generateContent({
-          model: "gemini-1.5-flash", 
+          model: "gemini-3.6-flash", 
           contents: message,
           config: {
             systemInstruction: systemInstruction,
@@ -56,7 +56,7 @@ Our official Telegram is @Spin71bot.`;
         });
         if (response?.text) return response.text;
       } catch (geminiErr: any) {
-        console.warn("[geminiBackend] Gemini gemini-1.5-flash failed or quota exceeded, trying OpenAI fallback:", geminiErr?.message || geminiErr);
+        console.warn("[geminiBackend] Gemini gemini-3.6-flash failed or quota exceeded, trying OpenAI fallback:", geminiErr?.message || geminiErr);
       }
     }
 
