@@ -23,7 +23,13 @@ import {
 } from 'firebase/firestore';
 import { formatDisplayUID } from '../utils/idUtils';
 import RetoolAdminSection from '../components/RetoolAdminSection';
+import MaintenanceTab from './admin/MaintenanceTab';
+import SupportInbox from './admin/SupportInbox';
+import SystemLogsTab from './admin/SystemLogsTab';
+import ServerControlTab from './admin/ServerControlTab';
+import DeveloperApiTab from './admin/DeveloperApiTab';
 import { 
+  Code,
   Users, 
   Database,
   Wallet, 
@@ -71,8 +77,9 @@ import {
   Power,
   Zap,
   TerminalSquare,
-  Download,
+  Cpu,
   Server,
+  Download,
   ServerOff
 } from 'lucide-react';
 import { 
@@ -154,7 +161,7 @@ const AdminTextarea = ({ value, onSave, ...props }: any) => {
 
 export default function AdminPanelView(props: AdminPanelViewProps) {
   const { onBack, showToast, userData } = props;
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'deposits' | 'withdrawals' | 'games' | 'settings' | 'promo' | 'referrals' | 'support' | 'notifications' | 'maintenance' | 'logs' | 'retool' | 'notices' | 'seo'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'deposits' | 'withdrawals' | 'games' | 'settings' | 'promo' | 'referrals' | 'support' | 'notifications' | 'maintenance' | 'logs' | 'retool' | 'notices' | 'seo' | 'server-control' | 'developer-api'>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -641,7 +648,9 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
     { id: 'settings', label: 'System', icon: Settings, group: 'Settings' },
     { id: 'seo', label: 'SEO Control', icon: Globe, group: 'Settings' },
     { id: 'maintenance', label: 'Maintenance', icon: Trash, group: 'Settings' },
-    { id: 'logs', label: 'System Logs', icon: TerminalSquare, group: 'Settings' }
+    { id: 'logs', label: 'System Logs', icon: TerminalSquare, group: 'Settings' },
+    { id: 'server-control', label: 'Server Control', icon: Cpu, group: 'Settings' },
+    { id: 'developer-api', label: 'Developer API', icon: Code, group: 'Settings' }
   ];
 
   const groups = ['Main', 'Management', 'Financial', 'Communication', 'Settings'];
@@ -882,6 +891,8 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
               {activeTab === 'support' && <SupportInbox showToast={showToast} userData={props.userData} />}
               {activeTab === 'maintenance' && <MaintenanceTab showToast={showToast} />}
               {activeTab === 'logs' && <SystemLogsTab showToast={showToast} />}
+              {activeTab === 'server-control' && <ServerControlTab showToast={showToast} />}
+              {activeTab === 'developer-api' && <DeveloperApiTab showToast={showToast} />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -4241,440 +4252,3 @@ function PromoManagement({ showToast, userData }: { showToast: any, userData: an
   );
 }
 
-function MaintenanceTab({ showToast }: { showToast: any }) {
-  const [isCleaning, setIsCleaning] = useState(false);
-  const [currentStep, setCurrentStep] = useState("");
-
-  const handleClearData = async () => {
-    const confirmation = window.prompt(
-      "⚠️ ডাটাবেস রিসেট অ্যালার্ট! ⚠️\n\n" +
-      "এই অ্যাকশনটি সম্পাদন করলে সমস্ত প্লেয়ার একাউন্ট (অ্যাডমিন বাদে), ট্রানজেকশন, গেমের ইতিহাস চিরতরে মুছে যাবে!\n\n" +
-      "ডাটাবেসটি স্থায়ীভাবে মুছে ফেলতে চাইলে নিচে ঠিক এভাবে 'CONFIRM_DELETE' টাইপ করুন:"
-    );
-    
-    if (confirmation !== 'CONFIRM_DELETE') {
-      showToast('ডাটাবেস ক্লিয়ার করা হয়নি! ভুল পাসওয়ার্ড দিয়েছেন।', 'error');
-      return;
-    }
-    
-    setIsCleaning(true);
-    setCurrentStep("Initializing...");
-
-    try {
-      const collections = [
-        'transactions', 'deposits', 'withdrawals', 'daily_rewards', 
-        'support_tickets', 'slot_bets', 'otp_verifications', 'notifications', 
-        'game_history', 'bets', 'promo_codes', 'user_sessions'
-      ];
-
-      for (const colName of collections) {
-        setCurrentStep(`Cleaning ${colName}...`);
-        try {
-          const snap = await getDocs(collection(db, colName));
-          const docs = snap.docs;
-          if (docs.length === 0) continue;
-
-          for (let i = 0; i < docs.length; i += 500) {
-            const batch = writeBatch(db);
-            const chunk = docs.slice(i, i + 500);
-            chunk.forEach(doc => batch.delete(doc.ref));
-            await batch.commit();
-            setCurrentStep(`Deleted ${i + chunk.length}/${docs.length} from ${colName}`);
-          }
-        } catch (e) {
-          console.warn(`Could not clear ${colName}:`, e);
-        }
-      }
-
-      setCurrentStep("Identifying accounts to delete...");
-      const usersSnap = await getDocs(collection(db, 'users'));
-      const allUsers = usersSnap.docs;
-      
-      const targets = allUsers.filter(doc => {
-        const data = doc.data();
-        const isAdmin = 
-          data.role === 'admin' || 
-          data.username?.toLowerCase() === 'admin' || 
-          data.username?.toLowerCase() === 'mdkayaskhan06' ||
-          data.email === 'maropm842@gmail.com' ||
-          data.email === 'owner.css13@gmail.com' ||
-          data.email === 'cutelegend7045@gmail.com' ||
-          data.role === 'agent';
-        return !isAdmin;
-      });
-
-      if (targets.length > 0) {
-        setCurrentStep(`Clearing sub-data for ${targets.length} users...`);
-        // Process in smaller chunks to avoid overloading
-        const chunkSize = 25;
-        for (let i = 0; i < targets.length; i += chunkSize) {
-          const chunk = targets.slice(i, i + chunkSize);
-          setCurrentStep(`Deep cleaning users ${i + 1}-${Math.min(i + chunkSize, targets.length)}...`);
-          
-          await Promise.all(chunk.map(async (userDoc) => {
-            const subCols = ['transactions', 'notifications', 'used_promos', 'bets'];
-            for (const sub of subCols) {
-              try {
-                const subSnap = await getDocs(collection(db, 'users', userDoc.id, sub));
-                if (!subSnap.empty) {
-                  const subBatch = writeBatch(db);
-                  subSnap.docs.forEach(d => subBatch.delete(d.ref));
-                  await subBatch.commit();
-                }
-              } catch (e) {}
-            }
-          }));
-        }
-
-        setCurrentStep("Removing users...");
-        for (let i = 0; i < targets.length; i += 500) {
-          const batch = writeBatch(db);
-          const chunk = targets.slice(i, i + 500);
-          chunk.forEach(doc => batch.delete(doc.ref));
-          await batch.commit();
-          setCurrentStep(`Removed ${i + chunk.length}/${targets.length} users`);
-        }
-      }
-
-      showToast(`System Cleaned! Removed ${targets.length} users and all associated data.`, 'success');
-      setCurrentStep("");
-    } catch (err: any) {
-      console.error("Cleanup error:", err);
-      showToast(`Cleanup failed: ${err.message}`, 'error');
-    } finally {
-      setIsCleaning(false);
-      setCurrentStep("");
-    }
-  };
-
-  return (
-    <div className="max-w-2xl mx-auto space-y-8 p-8">
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-rose-500/10 border border-rose-500/20 rounded-[40px] p-10 text-center relative overflow-hidden"
-      >
-        <div className="w-20 h-20 bg-rose-500 rounded-[28px] flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-rose-500/30 transform rotate-3">
-          <Trash size={40} className="text-white" />
-        </div>
-        <h2 className="text-3xl font-black text-white uppercase tracking-tight mb-3">Master Cleanup</h2>
-        <p className="text-teal-200/60 text-sm font-medium mb-10 max-w-md mx-auto leading-relaxed">
-           এই মাস্টার ক্লিনআপটি রান করলে আপনার গেম ডাটাবেস থেকে অ্যাডমিন বাদে সকল ইউজারের ডাটা এবং সকল লেনদেনের ইতিহাস চিরতরে মুছে যাবে।
-        </p>
-
-        <button 
-          onClick={handleClearData}
-          disabled={isCleaning}
-          className={`w-full py-6 rounded-2xl font-black text-xs uppercase tracking-[0.4em] flex items-center justify-center gap-4 transition-all ${isCleaning ? 'bg-white/5 text-white/20 cursor-not-allowed' : 'bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-2xl shadow-rose-500/40 hover:scale-[1.01] active:scale-[0.99]'}`}
-        >
-          {isCleaning ? (
-            <>
-              <Loader2 className="animate-spin" size={20} />
-              {currentStep || "Processing..."}
-            </>
-          ) : "Execute Master Cleanup"}
-        </button>
-      </motion.div>
-
-      <div className="bg-white/5 rounded-2xl p-6 border border-white/10">
-        <h4 className="text-white font-bold mb-4 flex items-center gap-2">
-          <AlertCircle size={18} className="text-rose-500" />
-          Important Information
-        </h4>
-        <ul className="space-y-2 text-sm text-gray-400">
-          <li>• Deletes all transaction records (Deposits, Withdrawals, History)</li>
-          <li>• Deletes all non-admin user accounts</li>
-          <li>• Clears all support tickets and notifications</li>
-          <li>• This action is permanent and cannot be undone</li>
-        </ul>
-      </div>
-    </div>
-  );
-}
-
-function SupportInbox({ showToast, userData }: { showToast: any, userData: any }) {
-  const [tickets, setTickets] = useState<any[]>([]);
-  const [selectedTicket, setSelectedTicket] = useState<any>(null);
-  const [replyText, setReplyText] = useState("");
-  const [isSending, setIsSending] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const unsub = onSnapshot(query(collection(db, 'support_tickets'), orderBy('updatedAt', 'desc'), limit(100)), (snapshot) => {
-      const ticketList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      setTickets(ticketList);
-      
-      // Update selected ticket if it's currently open
-      if (selectedTicket) {
-        const updated = ticketList.find(t => t.id === selectedTicket.id);
-        if (updated) setSelectedTicket(updated);
-      }
-    });
-    return unsub;
-  }, [selectedTicket?.id]);
-
-  useEffect(() => {
-    if (chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [selectedTicket?.messages]);
-
-  const handleSendReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!replyText.trim() || !selectedTicket || isSending) return;
-    setIsSending(true);
-
-    const agentMsg = {
-      id: Date.now().toString(),
-      text: replyText.trim(),
-      sender: 'agent',
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    try {
-      await updateDoc(doc(db, 'support_tickets', selectedTicket.id), {
-        messages: arrayUnion(agentMsg),
-        lastMessage: replyText.trim(),
-        updatedAt: serverTimestamp(),
-        status: 'open'
-      });
-      setReplyText("");
-    } catch (err) {
-      showToast('Reply failed to send', 'error');
-    } finally {
-      setIsSending(false);
-    }
-  };
-
-  const closeTicket = async (id: string) => {
-    try {
-      await updateDoc(doc(db, 'support_tickets', id), { status: 'closed', updatedAt: serverTimestamp() });
-      showToast('Ticket closed', 'info');
-    } catch (err) {
-      showToast('Action failed', 'error');
-    }
-  };
-
-  return (
-    <div className="space-y-8">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-black text-white uppercase tracking-tight">Support Inbox</h2>
-        <div className="flex gap-2">
-           <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/20 px-3 py-1 rounded-full uppercase border border-emerald-500/30">Live Session</span>
-           <span className="text-[10px] font-black text-amber-400 bg-amber-500/20 px-3 py-1 rounded-full uppercase border border-amber-500/30">{tickets.length} Tickets</span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Tickets List */}
-        <div className="md:col-span-1 bg-[#0d9488] rounded-[32px] border border-white/10 shadow-xl overflow-hidden flex flex-col h-[600px]">
-          <div className="p-6 border-b border-white/5 flex items-center justify-between bg-black/10">
-            <h3 className="text-xs font-black text-teal-300 uppercase tracking-widest">Recent Chats</h3>
-            <span className="bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-lg shadow-rose-500/20">
-              {tickets.filter(t => t.status === 'open').length}
-            </span>
-          </div>
-          <div className="flex-1 overflow-y-auto no-scrollbar">
-             {tickets.length === 0 ? (
-               <div className="p-12 text-center text-teal-400/50 text-xs font-bold uppercase py-20">
-                 No active support tickets.
-               </div>
-             ) : (
-               tickets.map(ticket => (
-                <button 
-                  key={ticket.id} 
-                  onClick={() => setSelectedTicket(ticket)}
-                  className={`w-full text-left p-4 border-b border-white/5 transition-all flex items-center gap-3 ${selectedTicket?.id === ticket.id ? 'bg-white/10 border-l-4 border-l-emerald-500 pl-3' : 'hover:bg-white/5'}`}
-                >
-                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${selectedTicket?.id === ticket.id ? 'bg-emerald-500 text-white' : 'bg-white/5 text-teal-400'}`}>
-                      <User size={18} />
-                   </div>
-                   <div className="flex-1 overflow-hidden">
-                      <div className="flex justify-between items-center mb-0.5">
-                         <span className={`text-sm font-black truncate ${selectedTicket?.id === ticket.id ? 'text-white' : 'text-teal-100'}`}>{ticket.username || 'Anonymous'}</span>
-                         <span className="text-[8px] text-teal-400 font-bold uppercase">
-                           {ticket.updatedAt?.seconds ? new Date(ticket.updatedAt.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
-                         </span>
-                      </div>
-                      <p className={`text-[10px] truncate ${selectedTicket?.id === ticket.id ? 'text-emerald-400' : 'text-teal-400'}`}>{ticket.lastMessage || '...'}</p>
-                   </div>
-                </button>
-               ))
-             )}
-          </div>
-        </div>
-
-        {/* Chat Window */}
-        <div className="md:col-span-2 bg-[#0d9488] rounded-[32px] border border-white/10 shadow-xl flex flex-col h-[600px] overflow-hidden">
-           {selectedTicket ? (
-             <>
-               {/* Chat Header */}
-               <div className="p-6 border-b border-white/5 flex items-center justify-between bg-black/10 z-10">
-                  <div className="flex items-center gap-4">
-                     <div className="w-12 h-12 bg-emerald-500 rounded-2xl flex items-center justify-center text-white">
-                        <User size={24} />
-                     </div>
-                     <div>
-                        <h4 className="text-sm font-black text-white uppercase tracking-tight">{selectedTicket.username}</h4>
-                        <div className="flex items-center gap-2 mt-0.5">
-                           <div className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></div>
-                           <p className="text-[10px] font-bold text-teal-400 uppercase tracking-widest">Active ID: {selectedTicket.userId}</p>
-                        </div>
-                     </div>
-                  </div>
-                  <div className="flex gap-2">
-                     <button 
-                        onClick={() => closeTicket(selectedTicket.id)}
-                        className="p-2 text-rose-400 hover:bg-rose-500/20 rounded-xl transition-all"
-                        title="Close Ticket"
-                     >
-                        <Ban size={20} />
-                     </button>
-                  </div>
-               </div>
-
-               {/* Chat Messages */}
-               <div className="flex-1 overflow-y-auto p-6 space-y-4 bg-black/10 no-scrollbar">
-                  {selectedTicket.messages?.map((msg: any) => (
-                    <div key={msg.id} className={`flex ${msg.sender === 'agent' ? 'justify-end' : 'justify-start'}`}>
-                       <div className={`max-w-[70%] p-4 rounded-2xl text-sm shadow-lg ${msg.sender === 'agent' ? 'bg-[#0a4a44] text-white rounded-tr-none border border-emerald-500/20' : 'bg-white/5 text-white border border-white/10 rounded-tl-none'}`}>
-                          <p className="font-medium leading-relaxed">{msg.text}</p>
-                          <div className={`text-[8px] mt-2 font-bold uppercase ${msg.sender === 'agent' ? 'text-teal-400 text-right' : 'text-teal-500'}`}>
-                             {msg.time}
-                          </div>
-                       </div>
-                    </div>
-                  ))}
-                  <div ref={chatEndRef} />
-               </div>
-
-               {/* Chat Footer */}
-               <div className="p-6 border-t border-white/5 bg-black/20">
-                  <form onSubmit={handleSendReply} className="flex gap-4">
-                     <input 
-                        value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
-                        placeholder="Type your reply to the user..."
-                        className="flex-1 bg-black/20 border border-white/10 rounded-2xl px-6 py-4 text-sm font-bold text-white focus:outline-none focus:border-emerald-500 shadow-inner"
-                     />
-                     <button 
-                        type="submit"
-                        disabled={!replyText.trim() || isSending}
-                        className="px-8 bg-emerald-500 text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-teal-600 transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50"
-                     >
-                        {isSending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
-                     </button>
-                  </form>
-               </div>
-             </>
-           ) : (
-             <div className="flex-1 flex flex-col items-center justify-center p-12 text-center space-y-6">
-                <div className="w-24 h-24 bg-white/5 rounded-[40px] flex items-center justify-center text-teal-400/50 shadow-inner">
-                   <MessageSquare size={40} />
-                </div>
-                <div>
-                   <h3 className="text-xl font-black text-white uppercase tracking-tight">Select a conversation</h3>
-                   <p className="text-sm font-bold text-teal-400 mt-2 max-w-xs mx-auto">Click on a user profile from the sidebar to view their messages and respond to their inquiries.</p>
-                </div>
-             </div>
-           )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SystemLogsTab({ showToast }: { showToast: any }) {
-  const [logs, setLogs] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const q = query(
-      collection(db, 'system_logs'),
-      orderBy('createdAt', 'desc'),
-      limit(100)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const parsedLogs: any[] = [];
-      snapshot.forEach(doc => {
-        parsedLogs.push({ id: doc.id, ...doc.data() });
-      });
-      setLogs(parsedLogs);
-      setIsLoading(false);
-    }, (err) => {
-      console.error(err);
-      setIsLoading(false);
-      showToast("Failed to fetch logs", "error");
-    });
-
-    return () => unsubscribe();
-  }, [showToast]);
-
-  const getLogIcon = (type: string) => {
-    switch(type) {
-      case 'transaction': return <DollarSign size={16} className="text-amber-400" />;
-      case 'user': return <UserPlus size={16} className="text-blue-400" />;
-      case 'game': return <Gamepad2 size={16} className="text-purple-400" />;
-      case 'system': return <Settings size={16} className="text-emerald-400" />;
-      default: return <Activity size={16} className="text-gray-400" />;
-    }
-  };
-
-  const getLogColor = (type: string) => {
-    switch(type) {
-      case 'transaction': return 'bg-amber-500/10 border-amber-500/20';
-      case 'user': return 'bg-blue-500/10 border-blue-500/20';
-      case 'game': return 'bg-purple-500/10 border-purple-500/20';
-      case 'system': return 'bg-emerald-500/10 border-emerald-500/20';
-      default: return 'bg-gray-500/10 border-gray-500/20';
-    }
-  };
-
-  return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-5 duration-500">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-3xl font-black text-white uppercase tracking-tight">System Logs</h2>
-          <p className="text-sm font-bold text-teal-400 mt-2">Real-time critical event tracking</p>
-        </div>
-      </div>
-
-      <div className="bg-black/20 backdrop-blur-xl border border-white/5 rounded-[40px] p-6 shadow-2xl relative overflow-hidden">
-        {isLoading ? (
-          <div className="flex justify-center p-12">
-            <Loader2 size={32} className="animate-spin text-teal-500" />
-          </div>
-        ) : logs.length > 0 ? (
-          <div className="space-y-3">
-            {logs.map((log) => (
-              <div key={log.id} className={`flex items-center gap-4 p-4 rounded-2xl border ${getLogColor(log.type)}`}>
-                <div className="w-10 h-10 rounded-xl bg-black/40 flex items-center justify-center shrink-0">
-                  {getLogIcon(log.type)}
-                </div>
-                <div className="flex-1 min-w-0">
-                   <div className="flex items-center justify-between gap-4 mb-1">
-                      <p className="text-sm font-bold text-white truncate">{log.action}</p>
-                      {log.createdAt && (
-                        <p className="text-[10px] font-black text-teal-500/50 uppercase tracking-widest shrink-0">
-                          {log.createdAt.toDate ? log.createdAt.toDate().toLocaleString() : new Date(log.createdAt).toLocaleString()}
-                        </p>
-                      )}
-                   </div>
-                   <p className="text-xs font-medium text-teal-400/70 truncate">
-                      {log.details ? (typeof log.details === 'object' ? JSON.stringify(log.details) : String(log.details)) : 'No details provided.'}
-                   </p>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center p-12">
-            <TerminalSquare size={48} className="mx-auto text-white/10 mb-4" />
-            <p className="text-sm font-bold text-white/50">No logs found</p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}

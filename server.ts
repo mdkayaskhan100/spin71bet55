@@ -2622,6 +2622,133 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
     });
   });
 
+  // --- Developer REST API Endpoints ---
+  async function verifyApiKey(req: any, res: any, next: any) {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({ status: 'error', message: 'Unauthorized: Missing API Key' });
+      }
+      const token = authHeader.split(' ')[1];
+      
+      const apiSnap = await db.collection('system_settings').doc('developer_api').get();
+      if (!apiSnap.exists) {
+        return res.status(403).json({ status: 'error', message: 'Forbidden: API settings not configured' });
+      }
+      const apiData = apiSnap.data();
+      if (!apiData.apiKey || apiData.apiKey !== token) {
+        return res.status(401).json({ status: 'error', message: 'Unauthorized: Invalid API Key' });
+      }
+      
+      req.developerApiConfig = apiData;
+      next();
+    } catch (err: any) {
+      console.error('[verifyApiKey error]', err);
+      res.status(500).json({ status: 'error', message: 'Internal Server Error' });
+    }
+  }
+
+  app.get("/api/public/odds", verifyApiKey, async (req: any, res) => {
+    if (!req.developerApiConfig.isStatsEnabled) {
+      return res.status(403).json({ status: 'error', message: 'Forbidden: Live Odds API is disabled by administrator' });
+    }
+    try {
+      res.json({
+        status: "success",
+        data: {
+          aviator: {
+            active: (typeof currentAviatorState !== 'undefined' && currentAviatorState) ? (currentAviatorState.multiplier || 1.0) : 1.0,
+            history: (typeof currentAviatorState !== 'undefined' && currentAviatorState) ? (currentAviatorState.history || []) : []
+          },
+          crashx: {
+            active: (typeof currentCrashXState !== 'undefined' && currentCrashXState) ? (currentCrashXState.multiplier || 1.0) : 1.0,
+            history: (typeof currentCrashXState !== 'undefined' && currentCrashXState) ? (currentCrashXState.history || []) : []
+          },
+          serverTime: new Date().toISOString()
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ status: 'error', message: err.message });
+    }
+  });
+
+  app.post("/api/public/user/balance", verifyApiKey, async (req: any, res) => {
+    if (!req.developerApiConfig.isBalanceEnabled) {
+      return res.status(403).json({ status: 'error', message: 'Forbidden: User Balance Check API is disabled by administrator' });
+    }
+    const { username } = req.body;
+    if (!username) {
+      return res.status(400).json({ status: 'error', message: 'Bad Request: Missing username in request body' });
+    }
+    try {
+      const userQuery = await db.collection('users').where('username', '==', username).limit(1).get();
+      if (userQuery.empty) {
+        return res.status(404).json({ status: 'error', message: `User '${username}' not found` });
+      }
+      const userDoc = userQuery.docs[0];
+      const userData = userDoc.data();
+      
+      res.json({
+        status: "success",
+        data: {
+          username: userData.username,
+          balance: userData.balance || 0,
+          role: userData.role || 'player',
+          verified: userData.verified || false
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ status: 'error', message: err.message });
+    }
+  });
+
+  app.post("/api/public/transaction/verify", verifyApiKey, async (req: any, res) => {
+    if (!req.developerApiConfig.isVerifyEnabled) {
+      return res.status(403).json({ status: 'error', message: 'Forbidden: Verify Transactions API is disabled by administrator' });
+    }
+    const { transactionId } = req.body;
+    if (!transactionId) {
+      return res.status(400).json({ status: 'error', message: 'Bad Request: Missing transactionId in request body' });
+    }
+    try {
+      let trxDoc = await db.collection('transactions').doc(transactionId).get();
+      let trxData = null;
+      
+      if (trxDoc.exists) {
+        trxData = trxDoc.data();
+      } else {
+        const trxsQuery = await db.collection('transactions').where('transactionId', '==', transactionId).limit(1).get();
+        if (!trxsQuery.empty) {
+          trxData = trxsQuery.docs[0].data();
+        } else {
+          const trxsQuery2 = await db.collection('transactions').where('id', '==', transactionId).limit(1).get();
+          if (!trxsQuery2.empty) {
+            trxData = trxsQuery2.docs[0].data();
+          }
+        }
+      }
+
+      if (!trxData) {
+        return res.status(404).json({ status: 'error', message: `Transaction with ID '${transactionId}' not found` });
+      }
+
+      res.json({
+        status: "success",
+        data: {
+          transactionId: trxData.transactionId || trxData.id,
+          userId: trxData.userId,
+          amount: trxData.amount,
+          type: trxData.type,
+          gateway: trxData.gateway || trxData.paymentMethod || 'bkash',
+          status: trxData.status,
+          createdAt: trxData.createdAt || trxData.timestamp
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ status: 'error', message: err.message });
+    }
+  });
+
   // --- Promo Code System ---
   app.post("/api/promo/claim", verifyToken, async (req, res) => {
     const { code, userId } = req.body;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import ErrorBoundary from './components/ErrorBoundary';
 import canvasConfetti from 'canvas-confetti';
 import { formatDisplayUID } from './utils/idUtils';
 import { getBackendUrl } from './config';
@@ -420,6 +421,97 @@ export default function App() {
       console.warn('[Domain Guard Error]', err);
     }
   }, []);
+
+  // Google Services & SEO Metadata Loader: Dynamically fetches meta, verification tags, GA4 & GTM.
+  useEffect(() => {
+    const loadGoogleServicesAndSEO = async () => {
+      try {
+        const seoRef = doc(db, 'system_settings', 'seo_metadata');
+        const seoSnap = await getDoc(seoRef);
+        if (seoSnap.exists()) {
+          const data = seoSnap.data();
+          
+          // 1. Dynamic Meta Title, Description, Keywords
+          if (data.siteTitle) {
+            document.title = data.siteTitle;
+          }
+          
+          const updateMetaTag = (nameOrProperty: string, content: string) => {
+            if (!content) return;
+            const isProperty = nameOrProperty.startsWith('og:');
+            const selector = isProperty ? `meta[property="${nameOrProperty}"]` : `meta[name="${nameOrProperty}"]`;
+            let el = document.querySelector(selector);
+            if (!el) {
+              el = document.createElement('meta');
+              el.setAttribute(isProperty ? 'property' : 'name', nameOrProperty);
+              document.head.appendChild(el);
+            }
+            el.setAttribute('content', content);
+          };
+
+          if (data.metaDescription) updateMetaTag('description', data.metaDescription);
+          if (data.metaKeywords) updateMetaTag('keywords', data.metaKeywords);
+          if (data.googleSiteVerification) updateMetaTag('google-site-verification', data.googleSiteVerification);
+          if (data.ogTitle) updateMetaTag('og:title', data.ogTitle);
+          if (data.ogDescription) updateMetaTag('og:description', data.ogDescription);
+          if (data.ogImage) updateMetaTag('og:image', data.ogImage);
+
+          if (data.canonicalUrl) {
+            let canonical = document.querySelector('link[rel="canonical"]');
+            if (!canonical) {
+              canonical = document.createElement('link');
+              canonical.setAttribute('rel', 'canonical');
+              document.head.appendChild(canonical);
+            }
+            canonical.setAttribute('href', data.canonicalUrl);
+          }
+
+          // 2. Dynamic Google Analytics (GA4) Injection
+          if (data.googleAnalyticsId && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
+            const gaId = data.googleAnalyticsId.trim();
+            if (gaId && !document.querySelector(`script[src*="id=${gaId}"]`)) {
+              // Inject gtag script
+              const script = document.createElement('script');
+              script.async = true;
+              script.src = `https://www.googletagmanager.com/gtag/js?id=${gaId}`;
+              document.head.appendChild(script);
+
+              // Initialize gtag
+              const inlineScript = document.createElement('script');
+              inlineScript.innerHTML = `
+                window.dataLayer = window.dataLayer || [];
+                function gtag(){window.dataLayer.push(arguments);}
+                gtag('js', new Date());
+                gtag('config', '${gaId}');
+              `;
+              document.head.appendChild(inlineScript);
+              console.log(`[Google Services] Dynamically initialized Google Analytics ID: ${gaId}`);
+            }
+          }
+
+          // 3. Dynamic Google Tag Manager (GTM) Injection
+          if (data.googleTagManagerId && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
+            const gtmId = data.googleTagManagerId.trim();
+            if (gtmId && !document.querySelector(`script[src*="gtm.js?id=${gtmId}"]`)) {
+              const inlineScript = document.createElement('script');
+              inlineScript.innerHTML = `
+                (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+                new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+                j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+                'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+                })(window,document,'script','dataLayer','${gtmId}');
+              `;
+              document.head.appendChild(inlineScript);
+              console.log(`[Google Services] Dynamically initialized Google Tag Manager ID: ${gtmId}`);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[Google Services Loader Error]', err);
+      }
+    };
+    loadGoogleServicesAndSEO();
+  }, [db]);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
@@ -2566,6 +2658,7 @@ export default function App() {
   };
 
   return (
+    <ErrorBoundary>
     <LanguageProvider>
       <SoundProvider>
         <div className={`w-full bg-[var(--bg-main)] min-h-[100dvh] relative overflow-x-hidden font-sans text-[var(--text-main)] ${activeTab === 'profile' ? '' : 'pb-16 safe-top'} flex flex-col transition-colors duration-300`}>
@@ -3545,5 +3638,6 @@ export default function App() {
       </div>
       </SoundProvider>
     </LanguageProvider>
+    </ErrorBoundary>
   );
 }
