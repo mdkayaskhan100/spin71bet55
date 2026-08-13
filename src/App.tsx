@@ -10,6 +10,15 @@ import { auth, getDb, switchToDefaultDb, getActiveUser, handleFirestoreError, Op
 import { apiService } from './services/apiService';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, onSnapshot, serverTimestamp, increment, query, orderBy, limit, runTransaction } from 'firebase/firestore';
+import {
+  onSnapshotWithRetry,
+  getDocWithRetry,
+  getDocsWithRetry,
+  triggerPushNotification,
+  logUserActivity
+} from './utils/firestoreUtils';
+import { useFirebaseAuth } from './hooks/useFirebaseAuth';
+import { useDataSync } from './hooks/useDataSync';
 import SlotMachine from './components/SlotMachine/SlotMachine';
 import AviatorGame from './components/AviatorGame/AviatorGame';
 import DailyRewardPopup from "./components/ui/DailyRewardPopup";
@@ -70,212 +79,6 @@ import {
 } from "lucide-react";
 import RecentlyViewed from "./components/RecentlyViewed";
 
-const triggerPushNotification = (title: string, body: string, targetUrl?: string) => {
-  const isEnabled = localStorage.getItem('app_push_notif') !== 'false';
-  const defaultLogo = '';
-  if (isEnabled && 'Notification' in window && Notification.permission === 'granted') {
-    try {
-      if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-        navigator.serviceWorker.ready.then((registration) => {
-          registration.showNotification(title, {
-            body: body,
-            icon: defaultLogo,
-            badge: '/apple-touch-icon.png',
-            data: {
-              url: targetUrl || '/'
-            },
-            vibrate: [200, 100, 200]
-          } as any);
-        });
-      } else {
-        new Notification(title, {
-          body: body,
-          icon: defaultLogo
-        });
-      }
-    } catch (e) {
-      console.error("[Push Service Error]:", e);
-    }
-  }
-};
-
-// Resilient Firestore wrapper with exponential backoff and jitter for low-connectivity environments
-function onSnapshotWithRetry(
-  queryOrRef: any,
-  onNext: (snapshot: any) => void,
-  onError?: (error: any) => void,
-  options?: {
-    maxRetries?: number;
-    initialDelayMs?: number;
-    maxDelayMs?: number;
-    backoffFactor?: number;
-    name?: string;
-  }
-) {
-  const maxRetries = options?.maxRetries ?? 8;
-  const initialDelayMs = options?.initialDelayMs ?? 1000;
-  const maxDelayMs = options?.maxDelayMs ?? 30000;
-  const backoffFactor = options?.backoffFactor ?? 2;
-  const listenerName = options?.name ?? 'Firestore listener';
-
-  let currentUnsubscribe: (() => void) | null = null;
-  let retryTimer: any = null;
-  let retryCount = 0;
-  let isCancelled = false;
-
-  const startListening = () => {
-    if (isCancelled) return;
-
-    if (currentUnsubscribe) {
-      currentUnsubscribe();
-    }
-
-    currentUnsubscribe = onSnapshot(
-      queryOrRef,
-      (snapshot: any) => {
-        retryCount = 0;
-        onNext(snapshot);
-      },
-      (error: any) => {
-        console.error(`[ResilientFire] Error on ${listenerName} (Attempt ${retryCount}):`, error);
-        
-        if (onError) {
-          onError(error);
-        }
-
-        const isQuotaError = 
-          error.code === 'resource-exhausted' || 
-          error.message?.includes('Quota') || 
-          error.message?.includes('quota');
-
-        const isTransient = 
-          !isQuotaError && (
-          error.code === 'unavailable' || 
-          error.code === 'deadline-exceeded' || 
-          error.code === 'aborted' ||
-          error.code === 'internal' ||
-          error.message?.includes('network') ||
-          error.message?.includes('offline') ||
-          error.message?.includes('timeout') ||
-          error.message?.includes('buffered'));
-
-        if (isTransient && retryCount < maxRetries && !isCancelled) {
-          const delay = Math.min(
-            maxDelayMs,
-            initialDelayMs * Math.pow(backoffFactor, retryCount)
-          ) + Math.random() * 1000;
-
-          console.log(`[ResilientFire] Scheduling retry for ${listenerName} in ${Math.round(delay)}ms...`);
-          
-          retryCount++;
-          
-          retryTimer = setTimeout(() => {
-            if (!isCancelled) {
-              startListening();
-            }
-          }, delay);
-        } else {
-          console.warn(`[ResilientFire] No further retries for ${listenerName}. Transient: ${isTransient}, Count: ${retryCount}/${maxRetries}`);
-        }
-      }
-    );
-  };
-
-  startListening();
-
-  return () => {
-    isCancelled = true;
-    if (retryTimer) {
-      clearTimeout(retryTimer);
-    }
-    if (currentUnsubscribe) {
-      currentUnsubscribe();
-    }
-  };
-}
-
-async function getDocWithRetry(
-  docRef: any,
-  maxRetries = 2,
-  initialDelayMs = 500,
-  maxDelayMs = 3000,
-  backoffFactor = 2
-): Promise<any> {
-  let retryCount = 0;
-  while (true) {
-    try {
-      return await getDoc(docRef);
-    } catch (error: any) {
-      const isOffline = error.message?.includes('offline') || error.code === 'unavailable';
-      if (isOffline) {
-        // Fast fail for offline errors so caller can use cache/defaults immediately
-        throw error;
-      }
-      
-      const isTransient = 
-        error.code === 'deadline-exceeded' || 
-        error.code === 'resource-exhausted' ||
-        error.code === 'aborted' ||
-        error.code === 'internal' ||
-        error.message?.includes('network') ||
-        error.message?.includes('timeout') ||
-        error.message?.includes('Quota Exceeded');
-
-      if (isTransient && retryCount < maxRetries) {
-        const delay = Math.min(
-          maxDelayMs,
-          initialDelayMs * Math.pow(backoffFactor, retryCount)
-        ) + Math.random() * 200;
-        retryCount++;
-        await new Promise(resolve => setTimeout(resolve, delay));
-      } else {
-        throw error;
-      }
-    }
-  }
-}
-
-async function getDocsWithRetry(
-  queryOrCollectionRef: any,
-  maxRetries = 2,
-  initialDelayMs = 500,
-  maxDelayMs = 3000,
-  backoffFactor = 2
-): Promise<any> {
-  let retryCount = 0;
-  while (true) {
-    try {
-      return await getDocs(queryOrCollectionRef);
-    } catch (error: any) {
-      const isOffline = error.message?.includes('offline') || error.code === 'unavailable';
-      if (isOffline) {
-        // Fast fail for offline errors so caller can use cache/defaults immediately
-        throw error;
-      }
-
-      const isTransient = 
-        error.code === 'deadline-exceeded' || 
-        error.code === 'resource-exhausted' ||
-        error.code === 'aborted' ||
-        error.code === 'internal' ||
-        error.message?.includes('network') ||
-        error.message?.includes('timeout') ||
-        error.message?.includes('Quota Exceeded');
-
-      if (isTransient && retryCount < maxRetries) {
-        const delay = Math.min(
-          maxDelayMs,
-          initialDelayMs * Math.pow(backoffFactor, retryCount)
-        ) + Math.random() * 200;
-        retryCount++;
-        await new Promise(resolve => setTimeout(resolve, delay));
-      } else {
-        throw error;
-      }
-    }
-  }
-}
-
 function PageTransitionLoader() {
   return (
     <div className="fixed inset-0 z-[9999] bg-black/40 backdrop-blur-[2px] flex items-center justify-center font-sans overflow-hidden select-none pointer-events-auto">
@@ -300,25 +103,71 @@ function PageTransitionLoader() {
 
 export default function App() {
   const db = getDb();
-  const [dbStatus, setDbStatus] = useState<'testing' | 'success' | 'error'>('testing');
-  const [isDataLoading, setIsDataLoading] = useState(true);
+
+  // Custom Hooks for Auth and Data Sync
+  const {
+    isLoggedIn,
+    setIsLoggedIn,
+    userData,
+    setUserData,
+    balance,
+    setBalance,
+    isDataLoading,
+    setIsDataLoading,
+    dbStatus,
+    setDbStatus,
+    notifications,
+    setNotifications,
+    unreadNotificationsCount,
+    setUnreadNotificationsCount,
+    activePopupMessage,
+    setActivePopupMessage,
+    handleMarkNotifAsRead,
+    handleDeleteNotif
+  } = useFirebaseAuth(db);
+
+  const {
+    globalLogos,
+    setGlobalLogos,
+    globalNames,
+    setGlobalNames,
+    globalUrls,
+    setGlobalUrls,
+    globalOptions,
+    setGlobalOptions,
+    globalImages,
+    setGlobalImages,
+    allButtonName,
+    setAllButtonName,
+    casinoName,
+    setCasinoName,
+    noticeText,
+    setNoticeText,
+    telegramLink,
+    setTelegramLink,
+    telegramBotAppLink,
+    setTelegramBotAppLink,
+    whatsappLink,
+    setWhatsappLink,
+    facebookLink,
+    setFacebookLink,
+    supportEmail,
+    setSupportEmail,
+    minDeposit,
+    setMinDeposit,
+    minWithdraw,
+    setMinWithdraw,
+    welcomeBonus,
+    setWelcomeBonus,
+    showFloatingChat,
+    setShowFloatingChat
+  } = useDataSync(db);
+
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showRegistrationSuccess, setShowRegistrationSuccess] = useState(false);
-  const [supportEmail, setSupportEmail] = useState<string>("support@spin71bet1.aistudio");
   const [isGameLoading, setIsGameLoading] = useState(false);
   const [notification, setNotification] = useState<{isOpen: boolean; message: string; type: 'success' | 'info' | 'error' | 'warning'; title?: string}>({ isOpen: false, message: '', type: 'info' });
-  const [globalLogos, setGlobalLogos] = useState<Record<string, string>>({});
-  const [globalNames, setGlobalNames] = useState<Record<string, string>>({});
-  const [globalUrls, setGlobalUrls] = useState<Record<string, string>>({});
-  const [globalOptions, setGlobalOptions] = useState<Record<string, string>>({});
-  const [globalImages, setGlobalImages] = useState<Record<string, string>>({});
-  const [balance, setBalance] = useState(0);
   const [isBalanceSyncing, setIsBalanceSyncing] = useState(false);
-  const [allButtonName, setAllButtonName] = useState<string>("ALL");
-  const [casinoName, setCasinoName] = useState<string>("SPIN71 BET✨");
-  const [showFloatingChat, setShowFloatingChat] = useState<boolean>(true);
-  const [noticeText, setNoticeText] = useState<string>("আমাদের নতুন স্লট মেশিনে বড় জয় নিশ্চিত করুন!");
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [showExitPopup, setShowExitPopup] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'home' | 'slot' | 'aviator' | 'profile' | 'invite' | 'deposit' | 'withdraw' | 'bonus' | 'wallet' | 'faq' | 'leaderboard' | 'terms' | 'analytics' | 'admin' | 'settings' | 'history' | 'register' | 'login' | 'kyc' | 'tournament'>(() => {
@@ -350,42 +199,16 @@ export default function App() {
   const [dailyStreak, setDailyStreak] = useState(0);
   const [isTabLoading, setIsTabLoading] = useState(false);
   const [isNotificationCenterOpen, setIsNotificationCenterOpen] = useState(false);
-  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
-  const [notifications, setNotifications] = useState<any[]>([]);
-  const isSeedingNotifications = useRef(false);
-  const [activePopupMessage, setActivePopupMessage] = useState<{ id: string; title: string; message: string; sender?: string } | null>(null);
-
-  const handleMarkNotifAsRead = async (id: string) => {
-    if (!userData?.id) return;
-    try {
-      await updateDoc(doc(db, 'users', userData.id, 'notifications', id), { read: true });
-    } catch (e) { console.error("Notif update failed", e); }
-  };
-
-  const handleDeleteNotif = async (id: string) => {
-    if (!userData?.id) return;
-    try {
-      await deleteDoc(doc(db, 'users', userData.id, 'notifications', id));
-    } catch (e) { console.error("Notif delete failed", e); }
-  };
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAIAssistantOpen, setIsAIAssistantOpen] = useState(false);
   const [isGlobalChatOpen, setIsGlobalChatOpen] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
-  const [telegramLink, setTelegramLink] = useState<string>("");
-  const [telegramBotAppLink, setTelegramBotAppLink] = useState<string>("");
-  const [whatsappLink, setWhatsappLink] = useState<string>("");
-  const [facebookLink, setFacebookLink] = useState<string>("");
-  const [minDeposit, setMinDeposit] = useState<number>(100);
-  const [minWithdraw, setMinWithdraw] = useState<number>(100);
-  const [welcomeBonus, setWelcomeBonus] = useState<number>(17);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [showDepositRequired, setShowDepositRequired] = useState(false);
   const [showGameMaintenance, setShowGameMaintenance] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginModalMode, setLoginModalMode] = useState<'login' | 'register'>('login');
-  const [userData, setUserData] = useState<any>(null); // State to store user info from DB
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   
   // Auto-logout inactivity states
@@ -1019,24 +842,17 @@ export default function App() {
       finalUrl = await compressImage(url, 1200, 1200, 0.7);
     }
     setGlobalImages(prev => {
-       const newImages = { ...prev, [imageKey]: finalUrl };
-       try { localStorage.setItem('global_images_cache', JSON.stringify(newImages)); } catch(e){}
-       return newImages;
+      const newImages = { ...prev, [imageKey]: finalUrl };
+      localStorage.setItem('global_images_cache', JSON.stringify(newImages));
+      return newImages;
     });
+
     try {
-      await setDoc(doc(db, 'global_images', imageKey), { 
-        url: finalUrl,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
-      showToast("লোগো/ছবি সফলভাবে আপডেট করা হয়েছে এবং সবার জন্য সেভ হয়েছে", "success");
-    } catch (err: any) {
-      console.error("Error persisting global image:", err);
-      if (err.message && err.message.includes('Quota')) {
-        showToast("ডাটাবেসের লিমিট ক্রস হয়েছে, কিন্তু লোগো আপনার ব্রাউজারে অফলাইনে সেভ হয়েছে।", "error");
-      } else {
-        showToast("ডাটাবেসে সেভ করতে সমস্যা হয়েছে", "error");
-      }
-      throw err;
+      await setDoc(doc(db, 'global_images', imageKey), { url: finalUrl }, { merge: true });
+      showToast("ছবি সফলভাবে আপডেট করা হয়েছে", "success");
+    } catch (err) {
+      console.error(err);
+      showToast("ছবি সেভ করতে সমস্যা হয়েছে", "error");
     }
   };
 
@@ -1118,50 +934,6 @@ export default function App() {
       // Start loading sequence
       setIsTabLoading(true);
 
-      // Attempt App Fullscreen safely with full synchronous and asynchronous protection
-      try {
-        const elem = document.documentElement;
-        if (elem.requestFullscreen) {
-          const promise = elem.requestFullscreen();
-          if (promise && typeof promise.catch === 'function') {
-            promise.catch(e => console.log("Fullscreen request rejected:", e));
-          }
-        }
-      } catch (e) {
-        console.warn("Fullscreen request crashed synchronously:", e);
-      }
-
-      // Notify Telegram
-      try {
-        fetch(`${getBackendUrl()}/api/telegram/event`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            event: 'Game Entry',
-            userId: userData?.id,
-            username: userData?.username,
-            balance: balance,
-            gameName: game.name
-          })
-        }).catch(e => console.warn("Telegram notify skipped or offline:", e));
-      } catch (e) {
-        console.warn("Telegram notify skipped or offline:", e);
-      }
-
-      // System Log for game launch
-      try {
-        const logRef = doc(collection(getDb(), 'system_logs'));
-        setDoc(logRef, {
-          type: 'game',
-          action: 'game_launched',
-          details: { gameId: game.id, gameName: game.name },
-          userId: userData?.id || 'unknown',
-          createdAt: serverTimestamp()
-        }).catch(err => console.error("Game log error", err));
-      } catch(e) {
-        console.warn("System Log skipped:", e);
-      }
-
       setTimeout(() => {
         if (game.id === 'spribe_aviator') {
           if (userData?.id) {
@@ -1169,686 +941,19 @@ export default function App() {
             setRecentlyPlayed(updatedList);
           }
           setActiveTab('aviator');
-          setTimeout(() => setIsTabLoading(false), 50);
+          setIsTabLoading(false);
           return;
         }
 
-        window.history.pushState({ page: 'game', tab: activeTab }, '');
         setSelectedGame(game);
-        setIsGameLoading(!!game);
-        if (game && userData?.id) {
-          // Update recently played list
+        if (userData?.id) {
           const updatedList = [game, ...recentlyPlayed.filter(g => g.id !== game.id)].slice(0, 10);
           setRecentlyPlayed(updatedList);
         }
         setIsTabLoading(false);
-      }, 50);
-    } else {
-      setSelectedGame(null);
-      setIsGameLoading(false);
+      }, 500);
     }
   };
-
-  const handleUpdateAllButtonName = async (newName: string) => {
-    setAllButtonName(newName);
-    try {
-      await setDoc(doc(db, 'metadata', 'settings'), { allButtonName: newName }, { merge: true });
-      showToast("বাটন নাম সফলভাবে আপডেট করা হয়েছে", "success");
-    } catch (err) {
-      console.error(err);
-      showToast("সেভ করতে সমস্যা হয়েছে", "error");
-    }
-  };
-
-  const handleProfileUpdate = async (updates: any) => {
-    if (!userData?.id) return;
-    try {
-      const userRef = doc(db, 'users', userData.id);
-      await updateDoc(userRef, updates);
-      setUserData((prev: any) => ({ ...prev, ...updates }));
-      if (updates.balance !== undefined) setBalance(updates.balance);
-    } catch (err) {
-      console.error("User update error:", err);
-      showToast("প্রোফাইল আপডেট করতে সমস্যা হয়েছে", "error");
-      throw err;
-    }
-  };
-
-  // Removed auto-showing login modal to allow guest home page access
-
-  // Auth listener
-  useEffect(() => {
-    let userUnsubscribe: (() => void) | undefined;
-    let notificationsUnsubscribe: (() => void) | undefined;
-
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      // Direct mock session fallback in case Firebase Auth has sync delay or container restricts it
-      let user = firebaseUser;
-      const mockUid = localStorage.getItem('mock_user_uid');
-      if (!user && mockUid) {
-        user = {
-          uid: mockUid,
-          email: localStorage.getItem('mock_user_email') || `${mockUid}@spin71bet1.aistudio`,
-          displayName: localStorage.getItem('mock_user_username') || 'User',
-          isMock: true,
-          getIdToken: async (_forceRefresh?: boolean) => localStorage.getItem('mock_user_token') || ""
-        } as any;
-      }
-
-      console.log("[App] Auth state changed:", user ? `LoggedIn: ${user.uid}` : "LoggedOut");
-      
-      // Cleanup previous listeners
-      if (userUnsubscribe) userUnsubscribe();
-      if (notificationsUnsubscribe) notificationsUnsubscribe();
-      userUnsubscribe = undefined;
-      notificationsUnsubscribe = undefined;
-      
-      const processUserSession = async (retryCount = 0) => {
-        try {
-          if (user) {
-            setIsLoggedIn(true);
-            
-            // Load cached profile for instant UI responsiveness
-            const cachedProfile = localStorage.getItem('cached_user_profile');
-            if (cachedProfile) {
-              try {
-                const data = JSON.parse(cachedProfile);
-                setUserData(data);
-                if (data.balance !== undefined) setBalance(data.balance);
-              } catch(e) {}
-            }
-
-            // Real Firebase Auth Check (if not mock user)
-            if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
-               if (!(user as any).isMock) {
-                 console.warn("[App] Auth mismatch or not ready, delaying listeners...");
-                 return;
-               }
-            }
-
-            // Set up consolidated real-time listener for user document
-            const userRef = doc(db, 'users', user.uid);
-            userUnsubscribe = onSnapshotWithRetry(userRef, (snapshot) => {
-              if (snapshot.exists()) {
-                const data = snapshot.data();
-                console.log("[App] Real-time user update received", user.uid, "New Balance:", data.balance);
-                
-                const isAdmin = data.role === 'admin' || data.isAdmin === true || data.username?.toLowerCase() === 'mdkayaskhan06' || user.email === 'maropm842@gmail.com' || user.email === 'owner.css13@gmail.com' || user.email === 'cutelegend7045@gmail.com' || user.uid === 'vxjksOlXuChe3OjfYmpxBsJcwLH2';
-                
-                // Auto-promote owner/admin account to full admin/owner role and VIP level if needed
-                if (user.email === 'maropm842@gmail.com' || user.email === 'owner.css13@gmail.com' || data.username?.toLowerCase() === 'mdkayaskhan06') {
-                  if (data.role !== 'admin' || !data.isAdmin || !data.isOwner || data.vipLevel !== 'VIP 10') {
-                    updateDoc(userRef, { 
-                      role: 'admin', 
-                      isAdmin: true, 
-                      isOwner: true,
-                      vipLevel: 'VIP 10',
-                      isVIP: true,
-                      ownerEmail: data.email || 'mdkayaskhan06@spin71.com'
-                    }).catch(e => console.error("Admin auto-grant failed:", e));
-                    data.role = 'admin';
-                    data.isAdmin = true;
-                    data.isOwner = true;
-                    data.vipLevel = 'VIP 10';
-                    data.isVIP = true;
-                  }
-                }
-                
-                // Ensure existing user has a referralCode
-                if (!data.referralCode) {
-                  const newCode = data.username ? data.username.toLowerCase().substring(0, 4) + Math.floor(1000 + Math.random() * 9000) : Math.random().toString(36).substring(2, 8).toUpperCase();
-                  updateDoc(userRef, { referralCode: newCode }).catch(e => console.error("Referral code fixup failed:", e));
-                  data.referralCode = newCode;
-                }
-
-                let finalBalance = data.balance;
-                if (finalBalance === undefined || finalBalance === null || isNaN(finalBalance)) {
-                  const cachedBalance = localStorage.getItem('offline_balance_cache');
-                  finalBalance = cachedBalance ? parseFloat(cachedBalance) : 0;
-                  if (isNaN(finalBalance)) finalBalance = 0;
-                  console.warn("[App] Balance was missing in Firestore snapshot! Restoring to cache balance:", finalBalance);
-                  updateDoc(userRef, { balance: finalBalance }).catch(e => console.error("Balance auto-heal failed:", e));
-                }
-
-                // Ensure email is populated in DB if missing (fixes empty email in admin/profile)
-                if (!data.email) {
-                  const safeEmail = data.username ? `${data.username.toLowerCase()}@spin71bet1.aistudio` : `${user.uid}@spin71bet1.aistudio`;
-                  updateDoc(userRef, { email: safeEmail }).catch(e => {});
-                  data.email = safeEmail;
-                }
-
-                const profileObj = { id: user.uid, ...data, balance: finalBalance, isAdmin };
-                setUserData(profileObj);
-                setBalance(finalBalance);
-                setIsDataLoading(false);
-                setDbStatus('success');
-
-                // Persist profile to cache
-                try {
-                  localStorage.setItem('cached_user_profile', JSON.stringify(profileObj));
-                  localStorage.setItem('offline_balance_cache', (data.balance || 0).toString());
-                } catch(e) {}
-
-                // Stable notification seeding logic (skip for mock users)
-                if ((user as any).isMock) return; // Never seed for mock users
-                
-                const localSeeded = localStorage.getItem('notifications_seeded_' + user.uid);
-                if (!data.notificationsSeeded && localSeeded !== 'true' && !isSeedingNotifications.current) {
-                  isSeedingNotifications.current = true;
-                  const SEED_NOTIFICATIONS = [
-                    {
-                      title: "দৈনিক পরিশোধ",
-                      message: "আপনার অ্যাকাউন্ট এ দৈনিক ক্যাসিনো কমিশন এবং গেম রেট কমিশন সফলভাবে ক্রেডিট করা হয়েছে। নিয়মিত গেম খেলুন ও কমিশন উপভোগ করুন!",
-                      sender: "XX999",
-                      type: "bonus",
-                      read: false,
-                      createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                      message: "অভিনন্দন! আপনার ভিআইপি মেম্বারশিপ এর লেভেল-আপ এক্সক্লুসিভ বোনাস ৩৯৯ টাকা সফলভাবে যুক্ত করা হয়েছে।",
-                      sender: "ck41bdts2",
-                      type: "promotion",
-                      read: false,
-                      createdAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "দৈনিক পরিশোধ",
-                      message: "আপনার রেফারেল কমিশন ক্যাশব্যাক সফলভাবে যোগ হয়েছে। এখনই রিচার্জ করে অতিরিক্ত বোনাস পান!",
-                      sender: "XX999",
-                      type: "bonus",
-                      read: false,
-                      createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "দৈনিক পরিশোধ",
-                      message: "ডেইলি রিকভারি লস কমিশন সম্পন্ন হয়েছে। আপনার ব্যালেন্স চেক করে খেলা চালিয়ে যান।",
-                      sender: "XX999",
-                      type: "bonus",
-                      read: false,
-                      createdAt: new Date(Date.now() - 1.5 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "দৈনিক পরিশোধ",
-                      message: "আপনার অ্যাকাউন্ট ক্যাশব্যাক ১০০ টাকা সেভ ও ট্র্যান্সফার করা হয়েছে।",
-                      sender: "XX999",
-                      type: "bonus",
-                      read: false,
-                      createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "দৈনিক পরিশোধ",
-                      message: "কমিশন ও উইকলি ট্রানজেকশন বোনাস সফলভাবে অ্যাকাউন্ট ফান্ডে যুক্ত করা হয়েছে।",
-                      sender: "XX999",
-                      type: "bonus",
-                      read: false,
-                      createdAt: new Date(Date.now() - 2.2 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                      message: "স্পিন৭১ এর ভিআইপি বোনাস ও স্পেশাল সুযোগ নিয়ে এসেছে দুর্দান্ত লাকি ড্র ইভেন্ট!",
-                      sender: "ck41bdts2",
-                      type: "promotion",
-                      read: false,
-                      createdAt: new Date(Date.now() - 2.4 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                      message: "আপনার প্রথম ডিপোজিট বোনাস ও রেফার লিংক শেয়ার বোনাস ক্লেইম করুন!",
-                      sender: "ck41bdts2",
-                      type: "promotion",
-                      read: false,
-                      createdAt: new Date(Date.now() - 2.6 * 24 * 3600 * 1000).toISOString()
-                    },
-                    {
-                      title: "👉 নতুন অংশীদার ঘোষণা 👈",
-                      message: "মহাসুসংবাদ! SPIN71 এর নতুন অফিসিয়াল এজেন্ট ও প্রমোশনাল অংশীদার যুক্ত হয়েছে।",
-                      sender: "প্ল্যাটফর্ম",
-                      type: "info",
-                      read: true,
-                      createdAt: new Date(Date.now() - 2.8 * 24 * 3600 * 1000).toISOString()
-                    }
-                  ];
-
-                  const promises = SEED_NOTIFICATIONS.map(notif => {
-                    const docRef = doc(collection(db, 'users', user.uid, 'notifications'));
-                    return setDoc(docRef, notif);
-                  });
-
-                  Promise.all(promises)
-                    .then(() => {
-                      updateDoc(doc(db, 'users', user.uid), { notificationsSeeded: true })
-                        .then(() => {
-                          localStorage.setItem('notifications_seeded_' + user.uid, 'true');
-                          isSeedingNotifications.current = false;
-                        })
-                        .catch(err => {
-                          console.error("Error setting notificationsSeeded flag in DB:", err);
-                          isSeedingNotifications.current = false;
-                        });
-                    })
-                    .catch(err => {
-                      console.error("Error seeding initial notifications:", err);
-                      isSeedingNotifications.current = false;
-                    });
-                }
-                
-                // Persist profile to cache
-                try {
-                  localStorage.setItem('cached_user_profile', JSON.stringify(profileObj));
-                  localStorage.setItem('offline_balance_cache', (data.balance || 0).toString());
-                } catch(e) {}
-              } else {
-                console.log("[App] User document not found, initializing safely via transaction...", user.uid);
-                runTransaction(db, async (transaction) => {
-                  const sfDoc = await transaction.get(userRef);
-                  if (sfDoc.exists()) {
-                    console.log("[App] User document was created concurrently, skipping safe initialization to protect balance.");
-                    return;
-                  }
-                  
-                  const isAdmin = user.email === 'maropm842@gmail.com' || user.email === 'owner.css13@gmail.com' || user.email === 'cutelegend7045@gmail.com' || user.uid === 'vxjksOlXuChe3OjfYmpxBsJcwLH2';
-                  const baseName = user.displayName || user.email?.split('@')[0] || 'User';
-                  const referralCode = baseName.toLowerCase().replace(/[^a-z0-9]/g, '').substring(0, 4) + Math.floor(1000 + Math.random() * 9000);
-                  
-                  // In case user profile has cached balance, recover it instead of resetting to 0
-                  const cachedBalanceStr = localStorage.getItem('offline_balance_cache');
-                  let finalInitialBalance = cachedBalanceStr ? parseFloat(cachedBalanceStr) : 0;
-                  if (isNaN(finalInitialBalance) || finalInitialBalance < 0) {
-                    finalInitialBalance = 0;
-                  }
-
-                  const newUser = {
-                    id: user.uid,
-                    username: baseName,
-                    balance: finalInitialBalance,
-                    requiredTurnover: 0,
-                    vipLevel: 0,
-                    createdAt: serverTimestamp(),
-                    lastLogin: serverTimestamp(),
-                    isAdmin,
-                    referralCode,
-                    referralCount: 0,
-                    referredBy: null,
-                    totalReferralEarnings: 0,
-                    profilePictureUrl: "https://www.image2url.com/r2/default/images/1779828873931-409cfe92-d243-4926-91bd-67da3a1e0adc.png"
-                  };
-                  transaction.set(userRef, newUser);
-                  
-                  // Set local state to prevent laggy UI
-                  setUserData(newUser);
-                  setBalance(finalInitialBalance);
-                  
-                  try {
-                    localStorage.setItem('cached_user_profile', JSON.stringify(newUser));
-                    localStorage.setItem('offline_balance_cache', finalInitialBalance.toString());
-                  } catch(e) {}
-                  
-                  console.log("[App] Safely and atomically initialized user doc in Firestore. Initial balance:", finalInitialBalance);
-                }).catch(err => {
-                  console.error("[App] Safe user initialization transaction failed:", err);
-                });
-              }
-              setIsDataLoading(false);
-              setDbStatus('success');
-            }, (error) => {
-               handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
-            }, { name: 'UserSessionListener' });
-
-            // Set up notifications listener
-            const notificationsPath = `users/${user.uid}/notifications`;
-            const notificationsRef = collection(db, 'users', user.uid, 'notifications');
-            notificationsUnsubscribe = onSnapshotWithRetry(notificationsRef, (snapshot) => {
-              if (snapshot.empty) {
-                setNotifications([]);
-                setUnreadNotificationsCount(0);
-                return;
-              }
-              const localSeeded = localStorage.getItem('notifications_seeded_' + user.uid);
-              if (snapshot.empty) {
-                if (localSeeded === 'true' || (userData && userData.notificationsSeeded === true)) {
-                  setNotifications([]);
-                  setUnreadNotificationsCount(0);
-                  return;
-                }
-                const SEED_NOTIFICATIONS = [
-                  {
-                    title: "দৈনিক পরিশোধ",
-                    message: "আপনার অ্যাকাউন্ট এ দৈনিক ক্যাসিনো কমিশন এবং গেম রেট কমিশন সফলভাবে ক্রেডিট করা হয়েছে। নিয়মিত গেম খেলুন ও কমিশন উপভোগ করুন!",
-                    sender: "XX999",
-                    type: "bonus",
-                    read: false,
-                    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                    message: "অভিনন্দন! আপনার ভিআইপি মেম্বারশিপ এর লেভেল-আপ এক্সক্লুসিভ বোনাস ৩৯৯ টাকা সফলভাবে যুক্ত করা হয়েছে।",
-                    sender: "ck41bdts2",
-                    type: "promotion",
-                    read: false,
-                    createdAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "দৈনিক পরিশোধ",
-                    message: "আপনার রেফারেল কমিশন ক্যাশব্যাক সফলভাবে যোগ হয়েছে। এখনই রিচার্জ করে অতিরিক্ত বোনাস পান!",
-                    sender: "XX999",
-                    type: "bonus",
-                    read: false,
-                    createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "দৈনিক পরিশোধ",
-                    message: "ডেইলি রিকভারি লস কমিশন সম্পন্ন হয়েছে। আপনার ব্যালেন্স চেক করে খেলা চালিয়ে যান।",
-                    sender: "XX999",
-                    type: "bonus",
-                    read: false,
-                    createdAt: new Date(Date.now() - 1.5 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "দৈনিক পরিশোধ",
-                    message: "আপনার অ্যাকাউন্ট ক্যাশব্যাক ১০০ টাকা সেভ ও ট্র্যান্সফার করা হয়েছে।",
-                    sender: "XX999",
-                    type: "bonus",
-                    read: false,
-                    createdAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "দৈনিক পরিশোধ",
-                    message: "কমিশন ও উইকলি ট্রানজেকশন বোনাস সফলভাবে অ্যাকাউন্ট ফান্ডে যুক্ত করা হয়েছে।",
-                    sender: "XX999",
-                    type: "bonus",
-                    read: false,
-                    createdAt: new Date(Date.now() - 2.2 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                    message: "স্পিন৭১ এর ভিআইপি বোনাস ও স্পেশাল সুযোগ নিয়ে এসেছে দুর্দান্ত লাকি ড্র ইভেন্ট!",
-                    sender: "ck41bdts2",
-                    type: "promotion",
-                    read: false,
-                    createdAt: new Date(Date.now() - 2.4 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "✨✨【VIP এক্সক্লুসিভ সুবিধা】✨✨",
-                    message: "আপনার প্রথম ডিপোজিট বোনাস ও রেফার লিংক শেয়ার বোনাস ক্লেইম করুন!",
-                    sender: "ck41bdts2",
-                    type: "promotion",
-                     read: false,
-                    createdAt: new Date(Date.now() - 2.6 * 24 * 3600 * 1000).toISOString()
-                  },
-                  {
-                    title: "👉 নতুন অংশীদার ঘোষণা 👈",
-                    message: "মহাসুসংবাদ! SPIN71 এর নতুন অফিসিয়াল এজেন্ট ও প্রমোশনাল অংশীদার যুক্ত হয়েছে।",
-                    sender: "প্ল্যাটফর্ম",
-                    type: "info",
-                    read: true,
-                    createdAt: new Date(Date.now() - 2.8 * 24 * 3600 * 1000).toISOString()
-                  }
-                ];
-                SEED_NOTIFICATIONS.forEach((notif) => {
-                  const docRef = doc(collection(db, 'users', user.uid, 'notifications'));
-                  setDoc(docRef, notif).catch(e => console.error("Error seeding custom notification list:", e));
-                });
-                updateDoc(doc(db, 'users', user.uid), { notificationsSeeded: true }).catch(err => {});
-                localStorage.setItem('notifications_seeded_' + user.uid, 'true');
-                return;
-              }
-              let unread = 0;
-              const notifs: any[] = [];
-              snapshot.forEach(docSnap => {
-                const data = docSnap.data();
-                if (!data.read) unread++;
-                notifs.push({
-                  id: docSnap.id,
-                  ...data,
-                  createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : (data.createdAt ? new Date(data.createdAt) : new Date())
-                });
-              });
-              
-              // Sort by date desc
-              notifs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-              setNotifications(notifs);
-              
-              snapshot.docChanges().forEach((change) => {
-                if (change.type === "added") {
-                  const data = change.doc.data();
-                  if (!data.read) {
-                    const now = Date.now();
-                    const createdAt = data.createdAt?.seconds ? data.createdAt.seconds * 1000 : (data.createdAt ? new Date(data.createdAt).getTime() : now);
-                    if (now - createdAt < 10000) {
-                      // Trigger custom styled pop message matching 3rd screenshot
-                      setActivePopupMessage({
-                        id: change.doc.id,
-                        title: data.title || "নতুন মেসেজ",
-                        message: data.message || "দৈনিক পরিশোধ",
-                        sender: data.sender || "প্ল্যাটফর্ম"
-                      });
-                      
-                      // Explicitly trigger a real browser native push notification
-                      triggerPushNotification(
-                        data.title || "SPIN71BET1 Alert",
-                        data.message || "New activity notification",
-                        data.url || "/"
-                      );
-
-                      if (data.title === "ডিপোজিট সফল" || data.title?.includes("সফল")) {
-                        canvasConfetti({
-                          particleCount: 150,
-                          spread: 70,
-                          origin: { y: 0.6 }
-                        });
-                      }
-                    }
-                  }
-                }
-              });
-              setUnreadNotificationsCount(unread);
-            }, (error) => {
-               handleFirestoreError(error, OperationType.GET, notificationsPath);
-            }, { name: 'NOTIFICATIONSlistener' });
-
-          } else {
-            setIsLoggedIn(false);
-            setUserData(null);
-            setIsDataLoading(false);
-            setDbStatus('testing');
-          }
-        } catch (err: any) {
-          console.error(`[App] Auth state process error (Attempt ${retryCount + 1}):`, err.message);
-          if (retryCount < 3 && (err.message === 'TIMEOUT' || err.message.includes('offline'))) {
-             setTimeout(() => processUserSession(retryCount + 1), 1000);
-             return;
-          }
-          setIsDataLoading(false);
-          setDbStatus('error');
-        }
-      };
-
-      processUserSession();
-    });
-    
-    return () => {
-      unsubscribe();
-      if (userUnsubscribe) userUnsubscribe();
-      if (notificationsUnsubscribe) notificationsUnsubscribe();
-      logUserActivity('session_end');
-    };
-  }, [db]);
-
-  // Real-time listener for app config to ensure logos and names are always synced
-  useEffect(() => {
-    console.log("[App] Initializing real-time game_settings listener...");
-    
-    const unsubscribe = onSnapshotWithRetry(collection(db, 'game_settings'), (snapshot) => {
-      const logos: Record<string, string> = {};
-      const names: Record<string, string> = {};
-      const urls: Record<string, string> = {};
-      const options: Record<string, string> = {};
-
-      if (snapshot.empty) {
-        console.log("[App] game_settings empty, seeding will happen in loadAllAppConfig...");
-        return;
-      }
-
-      snapshot.forEach((doc) => {
-        const item = doc.data();
-        if (item.logo_url) logos[item.game_id] = item.logo_url;
-        if (item.name) names[item.game_id] = item.name;
-        if (item.game_url) urls[item.game_id] = item.game_url;
-        if (item.provider_option) options[item.game_id] = item.provider_option;
-      });
-
-      setGlobalLogos(prev => ({ ...prev, ...logos }));
-      setGlobalNames(prev => ({ ...prev, ...names }));
-      setGlobalUrls(prev => ({ ...prev, ...urls }));
-      setGlobalOptions(prev => ({ ...prev, ...options }));
-      
-      localStorage.setItem('game_logos_cache', JSON.stringify({ logos, names, urls, options }));
-      console.log("[App] Game settings synced real-time from Firestore");
-    }, (err) => {
-       handleFirestoreError(err, OperationType.GET, 'game_settings');
-    }, { name: 'GameSettingsSync' });
-
-    return () => unsubscribe();
-  }, [db]);
-
-  // Real-time listener for global images (app logo, etc.) to ensure instant dynamic updates
-  useEffect(() => {
-    console.log("[App] Initializing real-time global_images listener...");
-    
-    const unsubscribe = onSnapshotWithRetry(collection(db, 'global_images'), (snapshot) => {
-      const images: Record<string, string> = {};
-      snapshot.forEach((doc) => {
-        const data = doc.data();
-        if (data.url) images[doc.id] = data.url;
-      });
-      
-      setGlobalImages(prev => ({ ...prev, ...images }));
-      localStorage.setItem('global_images_cache', JSON.stringify(images));
-      console.log("[App] Global images synced real-time from Firestore:", images);
-    }, (err) => {
-       handleFirestoreError(err, OperationType.GET, 'global_images');
-    }, { name: 'GlobalImagesSync' });
-
-    return () => unsubscribe();
-  }, [db]);
-
-  // Real-time listener for metadata settings to ensure settings updates are hot-reloaded
-  useEffect(() => {
-    console.log("[App] Initializing real-time metadata settings listener...");
-    
-    // settings resides in 'metadata' collection, 'settings' document
-    const unsubscribe = onSnapshotWithRetry(doc(db, 'metadata', 'settings'), (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.data();
-        if (data.allButtonName) setAllButtonName(data.allButtonName);
-        if (data.casinoName) setCasinoName(data.casinoName);
-        if (data.noticeText) setNoticeText(data.noticeText);
-        if (data.telegramLink) setTelegramLink(data.telegramLink);
-        if (data.telegramBotAppLink) setTelegramBotAppLink(data.telegramBotAppLink);
-        if (data.whatsappLink) setWhatsappLink(data.whatsappLink);
-        if (data.facebookLink) setFacebookLink(data.facebookLink);
-        if (data.supportEmail) setSupportEmail(data.supportEmail);
-        if (data.minDeposit !== undefined) setMinDeposit(data.minDeposit);
-        if (data.minWithdraw !== undefined) setMinWithdraw(data.minWithdraw);
-        if (data.welcomeBonus !== undefined) setWelcomeBonus(data.welcomeBonus);
-        if (data.showFloatingChat !== undefined) {
-          setShowFloatingChat(data.showFloatingChat);
-        } else {
-          setShowFloatingChat(true);
-        }
-
-        // Live SEO Meta Tags Syncing (Real-time DOM tag injection & update)
-        const updateMetaTag = (selector: string, attrName: string, attrVal: string, contentVal: string) => {
-          if (!contentVal) return;
-          let el = document.querySelector(selector);
-          if (!el) {
-            el = document.createElement(selector.startsWith('link') ? 'link' : 'meta');
-            el.setAttribute(attrName, attrVal);
-            document.head.appendChild(el);
-          }
-          if (selector.startsWith('link')) {
-            el.setAttribute('href', contentVal);
-          } else {
-            el.setAttribute('content', contentVal);
-          }
-        };
-
-        if (data.siteTitle) {
-          document.title = data.siteTitle;
-        }
-        if (data.metaDescription) {
-          updateMetaTag('meta[name="description"]', 'name', 'description', data.metaDescription);
-        }
-        if (data.metaKeywords) {
-          updateMetaTag('meta[name="keywords"]', 'name', 'keywords', data.metaKeywords);
-        }
-        if (data.canonicalUrl) {
-          updateMetaTag('link[rel="canonical"]', 'rel', 'canonical', data.canonicalUrl);
-        }
-        if (data.ogTitle) {
-          updateMetaTag('meta[property="og:title"]', 'property', 'og:title', data.ogTitle);
-          updateMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', data.ogTitle);
-        }
-        if (data.ogDescription) {
-          updateMetaTag('meta[property="og:description"]', 'property', 'og:description', data.ogDescription);
-          updateMetaTag('meta[name="twitter:description"]', 'name', 'twitter:description', data.ogDescription);
-        }
-        if (data.ogImage) {
-          updateMetaTag('meta[property="og:image"]', 'property', 'og:image', data.ogImage);
-          updateMetaTag('meta[property="og:image:secure_url"]', 'property', 'og:image:secure_url', data.ogImage);
-          updateMetaTag('meta[name="twitter:image"]', 'name', 'twitter:image', data.ogImage);
-        }
-        if (data.googleSiteVerification) {
-          updateMetaTag('meta[name="google-site-verification"]', 'name', 'google-site-verification', data.googleSiteVerification);
-        }
-
-        localStorage.setItem('metadata_settings_cache', JSON.stringify(data));
-        console.log("[App] Metadata settings synced real-time from Firestore:", data);
-      }
-    }, (err) => {
-       handleFirestoreError(err, OperationType.GET, 'metadata/settings');
-    }, { name: 'MetadataSettingsSync' });
-
-    return () => unsubscribe();
-  }, [db]);
-
-  // Real-time automatic cleanup of notifications older than 3 days
-  useEffect(() => {
-    if (!userData?.id || notifications.length === 0) return;
-    
-    const lastCleanup = localStorage.getItem('last_cleanup_' + userData.id);
-    const now = Date.now();
-    // Run cleanup at most once every 30 minutes to optimize Firestore reads/writes
-    if (lastCleanup && now - parseInt(lastCleanup) < 30 * 60 * 1000) {
-      return;
-    }
-    
-    const cleanupOldNotifs = async () => {
-      localStorage.setItem('last_cleanup_' + userData.id, now.toString());
-      const threeDaysAgo = now - 3 * 24 * 60 * 60 * 1000;
-      const oldNotifs = notifications.filter(notif => {
-        const dateVal = notif.createdAt instanceof Date ? notif.createdAt.getTime() : new Date(notif.createdAt).getTime();
-        return dateVal < threeDaysAgo;
-      });
-
-      if (oldNotifs.length > 0) {
-        console.log(`[Auto-Cleanup] Deleting ${oldNotifs.length} expired notifications (older than 3 days)...`);
-        for (const old of oldNotifs) {
-          if (old.id) {
-            try {
-              await deleteDoc(doc(db, 'users', userData.id, 'notifications', old.id));
-              console.log(`[Auto-Cleanup] Permanently deleted expired notification: ${old.id}`);
-            } catch (err) {
-              console.error("[Auto-Cleanup] Delete error:", err);
-            }
-          }
-        }
-      }
-    };
-    
-    cleanupOldNotifs();
-  }, [userData?.id, notifications]);
 
   // Fetch all app config data once
   const loadAllAppConfig = async (retryCount = 0, force = false) => {

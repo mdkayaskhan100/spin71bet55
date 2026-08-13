@@ -1,5 +1,6 @@
 import React from 'react';
 import { User, Camera, Copy, ChevronLeft, Share2 } from 'lucide-react';
+import LazyImage from '../components/LazyImage';
 
 interface ProfileHeaderProps {
   userData: any;
@@ -41,9 +42,9 @@ export default function ProfileHeader({ userData, profilePic, fileInputRef, hand
           <div className="relative w-24 h-24 rounded-full bg-gradient-to-tr from-yellow-400 to-yellow-600 p-1.5 shadow-xl cursor-pointer" onClick={() => fileInputRef.current?.click()}>
             <div className="w-full h-full bg-[var(--bg-main)] rounded-full flex items-center justify-center border-4 border-white overflow-hidden transition-colors duration-300">
               {profilePic ? (
-                <img src={profilePic} alt="Profile" className="w-full h-full object-cover" />
+                <LazyImage src={profilePic} alt="Profile" className="w-full h-full object-cover" />
               ) : (
-                <img src="https://www.image2url.com/r2/default/images/1779828873931-409cfe92-d243-4926-91bd-67da3a1e0adc.png" alt="Profile" className="w-full h-full object-cover" />
+                <LazyImage src="https://www.image2url.com/r2/default/images/1779828873931-409cfe92-d243-4926-91bd-67da3a1e0adc.png" alt="Profile" className="w-full h-full object-cover" />
               )}
             </div>
             <div className="absolute bottom-1 right-1 bg-white p-1.5 rounded-full shadow-lg">

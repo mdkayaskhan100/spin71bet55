@@ -1976,8 +1976,14 @@ async function startAviatorLoop(firestoreDb: any) {
     }
   };
 
-  // Smoother 100ms updates
-  setInterval(tick, 100);
+  // Smoother 100ms updates with recursive timeout to prevent overlapping executions
+  const scheduleNextTick = () => {
+    setTimeout(async () => {
+      await tick();
+      scheduleNextTick();
+    }, 100);
+  };
+  scheduleNextTick();
 }
 
 async function startCrashXLoop(firestoreDb: any) {
@@ -2067,7 +2073,13 @@ async function startCrashXLoop(firestoreDb: any) {
       console.error("[CrashX Loop Error]:", err.message);
     }
   };
-  setInterval(tick, 100);
+  const scheduleNextCrashXTick = () => {
+    setTimeout(async () => {
+      await tick();
+      scheduleNextCrashXTick();
+    }, 100);
+  };
+  scheduleNextCrashXTick();
 }
 
 async function startServer() {
@@ -2091,7 +2103,7 @@ async function startServer() {
 
   const auth = admin.auth(); // Helper for easy access
 
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const PORT = 3000;
 
   // API endpoint to ask AI
   app.post("/api/ask-gemini", async (req, res) => {
@@ -5141,49 +5153,20 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
   // Retool Integration Endpoints
   app.get("/api/admin/retool-data", verifyAdminToken, async (req, res) => {
     try {
-      console.log("[Retool] Fetching analytics payload...");
+      console.log("[Retool] Fetching analytics payload (Optimized)...");
       const apiKey = process.env.RETOOL_API_KEY;
       let pgConnectedStatus = "Standby (No connection attempts yet)";
       let pgStatCount = 0;
 
-      // Check PostgreSQL connection & tables
       const pool = getRetoolPgPool();
       if (pool) {
         try {
           const client = await pool.connect();
           try {
-            // Test connection
             const testRes = await client.query("SELECT NOW()");
             if (testRes.rows.length > 0) {
               pgConnectedStatus = "Connected (Live PostgreSQL API & DB Online)";
             }
-
-            // Create tables if they do not exist
-            await client.query(`
-              CREATE TABLE IF NOT EXISTS users (
-                uid VARCHAR(255) PRIMARY KEY,
-                username VARCHAR(255),
-                email VARCHAR(255),
-                balance NUMERIC DEFAULT 0,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-              )
-            `);
-            await client.query(`
-              CREATE TABLE IF NOT EXISTS transactions (
-                id VARCHAR(255) PRIMARY KEY,
-                user_id VARCHAR(255),
-                username VARCHAR(255),
-                email VARCHAR(255),
-                amount NUMERIC,
-                type VARCHAR(50),
-                gateway VARCHAR(100),
-                status VARCHAR(50),
-                date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                simulated BOOLEAN DEFAULT FALSE
-              )
-            `);
-
-            // Read counts and verify
             const pgUsersQuery = await client.query("SELECT COUNT(*) as count FROM users");
             pgStatCount = parseInt(pgUsersQuery.rows[0].count) || 0;
           } finally {
@@ -5195,13 +5178,13 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
         }
       }
       
-      // Calculate dynamic active users and statistical metrics from Firestore
       let usersSnap;
       let hasUsersError = false;
       try {
-        usersSnap = await db.collection('users').get();
+        // Optimization: Limit the users we fetch for the dashboard to keep it fast
+        usersSnap = await db.collection('users').limit(20).get();
       } catch (e: any) {
-        console.warn("[Retool] Firestore users fetch bypassed gracefully (either permission denied or offline):", e.message);
+        console.warn("[Retool] Firestore users fetch bypassed gracefully:", e.message);
         hasUsersError = true;
       }
       
@@ -5220,19 +5203,18 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
         { uid: "usr_retool_002", username: "testuser2", email: "cutelegend7045@gmail.com", balance: 12500 }
       ];
 
-      // Mirror all Firebase users to Retool PostgreSQL DB dynamically in background so they exist there!
-      if (pool && pgConnectedStatus.startsWith("Connected")) {
-        for (const user of simpleUsersList) {
-          syncUserToRetoolPg(user.uid, user.username, user.email, user.balance).catch(() => {});
-        }
-      }
+      // Note: Massive sync loop removed here. Syncing is now handled via update hooks or explicit sync actions.
 
       let transactionsSnap;
       let hasTransactionsError = false;
       try {
-        transactionsSnap = await db.collection('transactions').get();
+        // Optimization: Fetch only recent transactions to reduce memory load and improve speed
+        transactionsSnap = await db.collection('transactions')
+          .orderBy('createdAt', 'desc')
+          .limit(50)
+          .get();
       } catch (e: any) {
-        console.warn("[Retool] Firestore transactions fetch bypassed gracefully (either permission denied or offline):", e.message);
+        console.warn("[Retool] Firestore transactions fetch bypassed gracefully:", e.message);
         hasTransactionsError = true;
       }
       
@@ -5261,30 +5243,12 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
             gateway: tx.gateway || 'Unknown',
             date: dateStr
           });
-
-          // Mirror active transactions to Retool PostgreSQL dynamically in background
-          if (pool && pgConnectedStatus.startsWith("Connected")) {
-            syncTransactionToRetoolPg(
-              doc.id,
-              tx.userId || "Unknown",
-              tx.username || "",
-              tx.email || "",
-              amt,
-              tx.type || "deposit",
-              tx.gateway || "Bkash",
-              tx.status || "completed",
-              dateStr,
-              tx.isRetoolSimulated || false
-            ).catch(() => {});
-          }
         });
       }
 
-      // Sort by date descending and take top 10
       recentTransactions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       const displaysTrans = recentTransactions.slice(0, 8);
 
-      // Default analytics fallback if no transactions exist in the database yet
       const finalDeposits = totalDeposits > 0 ? totalDeposits : 52340.50;
       const finalWithdrawals = totalWithdrawals > 0 ? totalWithdrawals : 12450.00;
       const finalTrans = displaysTrans.length > 0 ? displaysTrans : [

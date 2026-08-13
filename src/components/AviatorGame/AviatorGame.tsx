@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { gsap } from 'gsap';
 import { auth, getActiveUser } from '../../services/firebase';
 import GameLoader from '../ui/GameLoader';
+import LazyImage from '../LazyImage';
 import { 
   Plus, 
   Minus,
@@ -894,7 +895,7 @@ export default function AviatorGame({ balance, onBalanceUpdate, showToast, onClo
       <div className="flex items-center justify-between px-4 py-2 bg-[#1a1a1a] border-b border-white/5">
         <div className="flex items-center gap-1">
           {globalLogos?.['spribe_aviator'] ? (
-            <img src={globalLogos['spribe_aviator']} alt="Aviator Logo" className="h-6 object-contain" />
+            <LazyImage src={globalLogos['spribe_aviator']} alt="Aviator Logo" className="h-6 object-contain" />
           ) : (
             <span className="text-xl font-black italic text-white tracking-tighter">Aviator</span>
           )}

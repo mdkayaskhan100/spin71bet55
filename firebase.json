@@ -4,7 +4,7 @@
     "database": "ai-studio-spin71betcom-2e26b898-b38d-43ed-9819-5dc8076a1f0b"
   },
   "hosting": {
-    "public": "dist",
+    "public": "build",
     "ignore": [
       "firebase.json",
       "**/.*",

@@ -15,6 +15,7 @@ import WithdrawalHistoryTab from './WithdrawalHistoryTab';
 import ImageCropper from '../components/ui/ImageCropper';
 import ShareModal from '../components/modals/ShareModal';
 import LoadingSpinner from "../components/ui/LoadingSpinner";
+import LazyImage from "../components/LazyImage";
 import { getReferralLink, getBackendUrl } from '../config';
 import { VIP_LEVELS, getVIPLevel, getNextVIPLevel } from '../constants/vipLevels';
 import VIPBadge from '../components/VIPBadge';
@@ -30,7 +31,7 @@ import {
   X, Gift, Percent, Info, Crown, Sparkles, CheckCircle2, UserCog, 
   User, BadgeCheck, Smartphone, Mail, CreditCard, Shield, Building2, 
   ChevronLeft, ClipboardList, MessageCircle, Wallet, Plus, RefreshCw, 
-  Eye, EyeOff, Calendar, MapPin, QrCode, Facebook, Camera, Edit, 
+  Eye, EyeOff, Calendar, MapPin, QrCode, Camera, Edit, 
   Link, MessageSquare, HelpCircle, Settings, Users, ArrowDownUp, 
   LogOut, ArrowDownLeft, BarChart3, Headset, Send, History as HistoryIcon, 
   Filter, Play, Clock, ArrowUpRight, ShieldCheck, Check, AlertCircle, 
@@ -52,6 +53,12 @@ import {
   updateProfile,
   sendPasswordResetEmail
 } from 'firebase/auth';
+
+const FacebookIcon = ({ size = 24, className = "" }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"></path>
+  </svg>
+);
 
 export default function ProfileView({ 
   onTabChange, 
@@ -1910,9 +1917,9 @@ function ProfileTab({
               <div className="w-32 h-32 rounded-[40px] p-1.5 bg-gradient-to-br from-yellow-400 via-amber-200 to-yellow-600 shadow-2xl active:scale-95 transition-transform overflow-hidden">
                 <div className="w-full h-full rounded-[34px] bg-white overflow-hidden">
                   {profilePic ? (
-                    <img src={profilePic} alt="Profile" className="w-full h-full object-cover" />
+                    <LazyImage src={profilePic} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
-                    <img src="https://www.image2url.com/r2/default/images/1779828873931-409cfe92-d243-4926-91bd-67da3a1e0adc.png" alt="Profile" className="w-full h-full object-cover" />
+                    <LazyImage src="https://www.image2url.com/r2/default/images/1779828873931-409cfe92-d243-4926-91bd-67da3a1e0adc.png" alt="Profile" className="w-full h-full object-cover" />
                   )}
                 </div>
               </div>
@@ -1992,7 +1999,7 @@ function ProfileTab({
             <div className="bg-white p-5 rounded-[32px] border border-white shadow-sm flex items-center justify-between group">
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-white flex items-center justify-center shadow-lg border border-gray-50 group-hover:scale-110 transition-transform">
-                  <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" className="w-7 h-7" />
+                  <LazyImage src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" className="w-7 h-7" />
                 </div>
                 <div>
                   <p className="text-sm font-black text-gray-800 font-serif">Google Account</p>
@@ -2018,7 +2025,7 @@ function ProfileTab({
             <div className="bg-white p-5 rounded-[32px] border border-white shadow-sm flex items-center justify-between group">
               <div className="flex items-center gap-4">
                 <div className="w-14 h-14 rounded-2xl bg-[#1877F2] flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                  <Facebook size={26} className="text-white" />
+                    <FacebookIcon size={26} className="text-white" />
                 </div>
                 <div>
                   <p className="text-sm font-black text-gray-800 font-serif">Facebook account</p>
@@ -2936,7 +2943,7 @@ function OverviewTab(props: OverviewTabProps) {
             <div className="absolute top-6 right-6">
               <div className="relative group">
                 <div className="absolute inset-0 bg-yellow-400/20 blur-xl rounded-full scale-150 animate-pulse" />
-                <img 
+                <LazyImage 
                   src="https://www.77hbajee.com/mobile/mc/lv3.6bfbdb78.png" 
                   alt="VIP" 
                   className="w-14 h-14 object-contain drop-shadow-xl relative z-10"
@@ -2949,9 +2956,9 @@ function OverviewTab(props: OverviewTabProps) {
               <div className="relative" onClick={onEditProfilePic}>
                 <div className="w-[80px] h-[80px] rounded-full border-[3px] border-white overflow-hidden bg-gray-100 shadow-lg ring-4 ring-[#1899F7]/10">
                   {profilePic ? (
-                    <img src={profilePic} className="w-full h-full object-cover" alt="User" referrerPolicy="no-referrer" />
+                    <LazyImage src={profilePic} className="w-full h-full object-cover" alt="User" referrerPolicy="no-referrer" />
                   ) : (
-                    <img src="https://images.484930494.com//TCG_PROD_IMAGES/B2C/01_PROFILE/PROFILE/0.png" className="w-full h-full object-cover" alt="User" referrerPolicy="no-referrer" />
+                    <LazyImage src="https://images.484930494.com//TCG_PROD_IMAGES/B2C/01_PROFILE/PROFILE/0.png" className="w-full h-full object-cover" alt="User" referrerPolicy="no-referrer" />
                   )}
                 </div>
                 <div className="absolute -bottom-1 -right-1 w-8 h-8 bg-[#1899F7] rounded-full flex items-center justify-center shadow-lg border-2 border-white text-white">
@@ -3857,7 +3864,7 @@ function SettingsTab({
               <div className={`flex items-center justify-between p-4 rounded-2xl border transition-all ${isGoogleLinked ? 'bg-teal-800/40 border-teal-500/30' : 'bg-teal-950/40 border-white/5'}`}>
                 <div className="flex items-center gap-4">
                   <div className="w-8 h-8 rounded-lg bg-white flex items-center justify-center shrink-0">
-                    <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" className="w-4 h-4" />
+                    <LazyImage src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google" className="w-4 h-4" />
                   </div>
                   <span className="text-xs font-bold text-white">Google</span>
                 </div>
@@ -3873,7 +3880,7 @@ function SettingsTab({
               <div className={`flex items-center justify-between p-4 rounded-2xl border transition-all ${isFacebookLinked ? 'bg-teal-800/40 border-teal-500/30' : 'bg-teal-950/40 border-white/5'}`}>
                 <div className="flex items-center gap-4">
                   <div className="w-8 h-8 rounded-lg bg-[#1877F2] flex items-center justify-center shrink-0">
-                    <Facebook size={18} className="text-white" />
+                    <FacebookIcon size={18} className="text-white" />
                   </div>
                   <span className="text-xs font-bold text-white">Facebook</span>
                 </div>
@@ -4105,7 +4112,7 @@ function SettingsTab({
               <div className={`w-full flex items-center justify-between p-2.5 rounded-lg border transition-all duration-300 ${isFacebookLinked ? 'bg-teal-800/50 border-teal-500/50 shadow-[0_0_10px_rgba(20,184,166,0.15)]' : 'bg-teal-900/30 border-teal-800/50 opacity-80'}`}>
                 <div className="flex items-center gap-3">
                   <div className={`p-1.5 rounded-full transition-colors ${isFacebookLinked ? 'bg-blue-500/20' : 'bg-gray-800/50'}`}>
-                    <Facebook size={14} className={isFacebookLinked ? 'text-blue-400' : 'text-gray-400'} />
+                    <FacebookIcon size={14} className={isFacebookLinked ? 'text-blue-400' : 'text-gray-400'} />
                   </div>
                   <div className="text-left">
                     <div className={`text-xs font-medium ${isFacebookLinked ? 'text-teal-50' : 'text-gray-300'}`}>Facebook</div>

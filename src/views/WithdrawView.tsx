@@ -26,6 +26,7 @@ import { getBackendUrl } from '../config';
 import { AnimatedBalance } from '../components/AnimatedBalance';
 import VIPLoader from '../components/ui/VIPLoader';
 import BankCardModal from '../components/BankCardModal';
+import LazyImage from '../components/LazyImage';
 
 const getPaymentMethodDetails = (bankName: string) => {
   const normalized = (bankName || '').toLowerCase().trim();
@@ -384,7 +385,7 @@ export default function WithdrawView({
                       <div className="flex items-center gap-4">
                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center p-1 transition-all bg-white shadow-md`}>
                            {details.logo ? (
-                             <img 
+                             <LazyImage 
                                src={details.logo} 
                                alt={card.bankName} 
                                className="w-full h-full object-contain filter drop-shadow-[0_1px_2px_rgba(0,0,0,0.15)]"
@@ -575,7 +576,7 @@ export default function WithdrawView({
                       {(() => {
                         const details = getPaymentMethodDetails(bankCards[currentCardIndex].bankName);
                         return details.logo ? (
-                          <img 
+                          <LazyImage 
                             src={details.logo} 
                             alt={bankCards[currentCardIndex].bankName} 
                             className="w-full h-full object-contain"

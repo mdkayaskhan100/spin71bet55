@@ -10,7 +10,7 @@ import {
   XOctagon, 
   ArrowRight, 
   ShieldAlert, 
-  Pocket, 
+  Rocket, 
   Cpu,
   ChevronRight,
   TrendingDown,
@@ -714,7 +714,7 @@ export default function RetoolAdminSection({ showToast }: RetoolAdminSectionProp
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-white/5 pb-3">
             <div className="flex items-center gap-3">
               <div className="p-2 bg-teal-500/15 border border-teal-500/20 rounded-xl text-teal-400">
-                <Pocket size={16} />
+                <Rocket size={16} />
               </div>
               <div>
                 <h4 className="text-sm font-black uppercase tracking-wider text-white">Recent Transactions Sourced from Retool</h4>

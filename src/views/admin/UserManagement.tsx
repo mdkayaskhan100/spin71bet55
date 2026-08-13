@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 // Modals used in User Management
-function AddBonusModal({ user, onClose, onSendBonus, isLoading }: any) {
+export function AddBonusModal({ user, onClose, onSendBonus, isLoading }: any) {
   const [amount, setAmount] = useState<number>(100);
   const [desc, setDesc] = useState('Manual bonus from admin');
 
@@ -69,7 +69,7 @@ function AddBonusModal({ user, onClose, onSendBonus, isLoading }: any) {
   );
 }
 
-function UserEditModal({ user, onClose, onSave, onAdjustBalance }: any) {
+export function UserEditModal({ user, onClose, onSave, onAdjustBalance }: any) {
   const [formData, setFormData] = useState({
     username: user.username || '',
     role: user.role || 'user',
@@ -527,4 +527,3 @@ export default function UserManagement({
     </div>
   );
 }
-export { AddBonusModal, UserEditModal };
