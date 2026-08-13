@@ -10,6 +10,7 @@ import { initializeApp as initClientApp } from 'firebase/app';
 import { getAuth as getClientAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithCustomToken, initializeAuth, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore as getClientFirestore, initializeFirestore as initClientFirestore, setLogLevel, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, runTransaction, onSnapshot, increment, serverTimestamp, query, where, limit, orderBy, arrayUnion, arrayRemove, writeBatch } from 'firebase/firestore';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import session from 'express-session';
 import fetch from 'node-fetch';
 import { getAIResponse } from "./geminiBackend";
@@ -2117,6 +2118,54 @@ async function startServer() {
     }
   });
 
+  // API endpoint to check Gemini AI status
+  app.get("/api/admin/ai-status", async (req, res) => {
+    try {
+      const geminiKey = process.env.GEMINI_API_KEY;
+      const openaiKey = process.env.OPENAI_API_KEY;
+      
+      let geminiStatus = 'not_configured';
+      let geminiError = null;
+      
+      if (geminiKey) {
+        try {
+          const { GoogleGenAI } = await import("@google/genai");
+          const ai = new GoogleGenAI({ apiKey: geminiKey });
+          // Simple ping to check key validity
+          const result = await ai.models.generateContent({
+            model: "gemini-3.6-flash",
+            contents: "ping",
+            config: { maxOutputTokens: 5 }
+          });
+          if (result && result.text) {
+            geminiStatus = 'online';
+          } else {
+            geminiStatus = 'error';
+            geminiError = 'Empty response from Gemini';
+          }
+        } catch (err: any) {
+          geminiStatus = 'error';
+          geminiError = err.message || 'Unknown error';
+        }
+      }
+
+      res.json({
+        gemini: {
+          status: geminiStatus,
+          error: geminiError,
+          keyPresent: !!geminiKey,
+          modelUsed: "gemini-3.6-flash"
+        },
+        openai: {
+          status: openaiKey ? 'configured' : 'not_configured',
+          keyPresent: !!openaiKey
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   // API endpoint for server info
   app.get("/api/server-info", (req, res) => {
     try {
@@ -2135,6 +2184,50 @@ async function startServer() {
       res.status(500).json({ error: error.message });
     }
   });
+
+  // Health check endpoint
+  app.get("/api/health", (req, res) => {
+    res.json({ 
+      status: "online", 
+      timestamp: new Date().toISOString(),
+      service: "Spin71 Sub-Server",
+      version: "1.0.0"
+    });
+  });
+
+  // --- RATE LIMITERS ---
+  
+  // Route for /m/index.html support
+  app.get("/m/index.html", (req, res) => {
+    res.redirect(301, "/");
+  });
+
+  // Game action limiter (prevent rapid fire betting/spinning)
+  const gameActionLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 60, // Limit each IP to 60 requests per minute
+    message: { error: "Too many game actions. Please wait a moment." },
+    standardHeaders: true,
+    legacyHeaders: false,
+    // Skip rate limiting for streaming endpoints if needed
+    skip: (req) => req.path === '/api/aviator/stream'
+  });
+
+  // Developer API rate limiter
+  const publicApiLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 minute
+    max: 30, // Limit each IP to 30 requests per minute for public APIs
+    message: { error: "API rate limit exceeded. Please wait a minute." },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  // Apply limiters to relevant route groups
+  app.use("/api/game/", gameActionLimiter);
+  app.use("/api/public/", publicApiLimiter);
+  app.use("/api/aviator/admin/sync-override", gameActionLimiter);
+  
+  // --- END RATE LIMITERS ---
 
   // API endpoint to talk to toRouter
   app.post("/api/torouter-chat", async (req, res) => {
@@ -5786,7 +5879,7 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
   });
 
   // Vite and Static Middleware ORDER is critical
-  const distPath = path.join(process.cwd(), 'dist');
+  const distPath = path.join(process.cwd(), 'build');
   const hasProductionBuild = fs.existsSync(distPath) && fs.existsSync(path.join(distPath, 'index.html'));
 
   if (process.env.NODE_ENV !== "production" || !hasProductionBuild) {
@@ -5797,7 +5890,7 @@ Sitemap: https://spin71bet.ai.studio/sitemap.xml
     });
     app.use(vite.middlewares);
   } else {
-    console.log("[Server] Serving compiled production static assets from /dist");
+    console.log("[Server] Serving compiled production static assets from /build");
     app.use(express.static(distPath, {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.js') || filePath.endsWith('.ts') || filePath.endsWith('.tsx')) {

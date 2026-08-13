@@ -169,6 +169,25 @@ export default function DeveloperApiTab({ showToast }: DeveloperApiTabProps) {
     setTimeout(() => setCopiedText(''), 2000);
   };
 
+  const handleShareInstructions = () => {
+    const instructions = `
+SPIN71 BET - Developer API Integration Guide
+-------------------------------------------
+Domain: ${domain}
+API Key: ${apiKey}
+
+Available Endpoints:
+1. Live Odds: GET /api/public/odds
+2. Balance Check: POST /api/public/user/balance
+3. Verify Trx: POST /api/public/transaction/verify
+
+Security: Use "Authorization: Bearer ${apiKey}" in your headers.
+    `.trim();
+    
+    copyToClipboard(instructions, 'Developer Guide');
+    showToast('ডেভেলপার ইন্সট্রাকশন কপি করা হয়েছে! এখন এটি আপনার ডেভেলপারকে পাঠিয়ে দিন।', 'success');
+  };
+
   const domain = window.location.origin;
 
   // Code snippets for different languages
@@ -318,7 +337,7 @@ print(response.json())`;
                 </div>
               </div>
 
-              <div className="pt-2 flex flex-col gap-2">
+            <div className="pt-2 flex flex-col gap-2">
                 <button 
                   onClick={() => generateNewApiKey(true)}
                   className="w-full py-3.5 bg-white/5 hover:bg-white/10 border border-white/10 text-teal-300 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
@@ -328,12 +347,20 @@ print(response.json())`;
                 </button>
 
                 <button 
+                  onClick={handleShareInstructions}
+                  className="w-full py-3.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-400 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
+                >
+                  <Copy size={12} />
+                  ডেভেলপারকে গাইড পাঠান / Share Access
+                </button>
+
+                <button 
                   disabled={isTestingSpeed}
                   onClick={handleTestApiSpeed}
-                  className="w-full py-3.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
+                  className="w-full py-3.5 bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 font-black text-[10px] uppercase tracking-widest rounded-2xl transition-all flex items-center justify-center gap-2"
                 >
                   {isTestingSpeed ? <RefreshCw className="animate-spin" size={12} /> : <Cpu size={12} />}
-                  ⚡ এপিআই স্পিড টেস্ট করুন / Test Speed
+                  ⚡ স্পিড টেস্ট করুন / Test Speed
                 </button>
               </div>
 

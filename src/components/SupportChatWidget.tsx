@@ -53,7 +53,7 @@ export default function SupportChatWidget({ userData }: { userData: any }) {
     }
   }, [isOpen]);
 
-  const handleSend = () => {
+  const handleSend = async () => {
     if (!inputValue.trim()) return;
 
     const userMessage: Message = {
@@ -66,25 +66,47 @@ export default function SupportChatWidget({ userData }: { userData: any }) {
 
     setMessages(prev => [...prev, userMessage]);
     setInputValue('');
+    setIsTyping(true);
     
-    // Simulate agent typing
-    setTimeout(() => {
-      setIsTyping(true);
-      setTimeout(() => {
-        const agentResponse: Message = {
-          id: Math.random().toString(36).substr(2, 9),
-          sender: 'agent',
-          text: "আপনার মেসেজটি আমাদের সাপোর্ট টিমের কাছে পৌঁছেছে। অনুগ্রহ করে লাইনে থাকুন, একজন এজেন্ট আপনার সাথে শীঘ্রই যুক্ত হবেন।",
-          timestamp: new Date().toISOString(),
-          status: 'read'
-        };
-        setIsTyping(false);
-        setMessages(prev => [...prev, agentResponse]);
-        if (!isOpen) {
-          setUnreadCount(prev => prev + 1);
-        }
-      }, 2000);
-    }, 1000);
+    // Call the real Gemini AI API
+    try {
+      const response = await fetch('/api/ask-gemini', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          prompt: inputValue,
+          userData: userData,
+          type: 'support'
+        }),
+      });
+      
+      const data = await response.json();
+      
+      const agentResponse: Message = {
+        id: Math.random().toString(36).substr(2, 9),
+        sender: 'agent',
+        text: data.response || "দুঃখিত, বর্তমানে আমি আপনার অনুরোধটি প্রসেস করতে পারছি না। দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন।",
+        timestamp: new Date().toISOString(),
+        status: 'read'
+      };
+      
+      setIsTyping(false);
+      setMessages(prev => [...prev, agentResponse]);
+      if (!isOpen) {
+        setUnreadCount(prev => prev + 1);
+      }
+    } catch (error) {
+      console.error("Support Chat Error:", error);
+      const errorResponse: Message = {
+        id: Math.random().toString(36).substr(2, 9),
+        sender: 'agent',
+        text: "সংযোগ বিচ্ছিন্ন হয়েছে। দয়া করে আপনার ইন্টারনেট চেক করুন এবং আবার চেষ্টা করুন।",
+        timestamp: new Date().toISOString(),
+        status: 'read'
+      };
+      setIsTyping(false);
+      setMessages(prev => [...prev, errorResponse]);
+    }
   };
 
   return (

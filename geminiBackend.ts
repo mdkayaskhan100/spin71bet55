@@ -23,6 +23,10 @@ const openaiClient = new OpenAI({
 });
 
 export const getAIResponse = async (message: string, userData?: any, type: 'support' | 'assistant' = 'support') => {
+  if (!GEMINI_API_KEY) {
+    console.warn("[geminiBackend] GEMINI_API_KEY is missing. AI features will use OpenAI or local fallback.");
+  }
+
   const systemInstruction = type === 'assistant' 
     ? `You are the Official AI Assistant of SPIN71 BET✨ Casino. 
 Your name is SPIN71 AI.
@@ -47,16 +51,36 @@ Our official Telegram is @Spin71bot.`;
   try {
     if (ai) {
       try {
+        console.log(`[geminiBackend] Calling Gemini with model: gemini-3.6-flash...`);
         const response = await ai.models.generateContent({
           model: "gemini-3.6-flash", 
-          contents: message,
+          contents: [{ role: 'user', parts: [{ text: message }] }],
           config: {
             systemInstruction: systemInstruction,
           },
         });
-        if (response?.text) return response.text;
+        
+        if (response && response.text) {
+          console.log("[geminiBackend] Gemini 3.6-flash success.");
+          return response.text;
+        }
       } catch (geminiErr: any) {
-        console.warn("[geminiBackend] Gemini gemini-3.6-flash failed or quota exceeded, trying OpenAI fallback:", geminiErr?.message || geminiErr);
+        console.warn("[geminiBackend] Gemini 3.6-flash failed, trying gemini-3.1-flash-lite backup:", geminiErr?.message || geminiErr);
+        try {
+          const backupResponse = await ai.models.generateContent({
+            model: "gemini-3.1-flash-lite", 
+            contents: [{ role: 'user', parts: [{ text: message }] }],
+            config: {
+              systemInstruction: systemInstruction,
+            },
+          });
+          if (backupResponse && backupResponse.text) {
+            console.log("[geminiBackend] Gemini 3.1-flash-lite backup success.");
+            return backupResponse.text;
+          }
+        } catch (backupErr: any) {
+          console.error("[geminiBackend] Both Gemini models failed:", backupErr?.message || backupErr);
+        }
       }
     }
 

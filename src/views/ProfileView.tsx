@@ -479,7 +479,7 @@ export default function ProfileView({
   const profileData = userData;
 
   return (
-    <div className={`flex-1 flex flex-col overflow-y-auto ${activeSubTab === 'dashboard' ? 'bg-[#F7F8FA]' : 'bg-[#0d1a29] pb-20'}`}>
+    <div className={`flex-1 flex flex-col overflow-y-auto ${activeSubTab === 'dashboard' ? 'bg-[#F7F8FA]' : 'bg-[#0d1a29] safe-bottom-padding'}`}>
       {selectedImage && (
         <ImageCropper 
           image={selectedImage} 
@@ -489,7 +489,7 @@ export default function ProfileView({
       )}
       <input type="file" ref={fileInputRef} onChange={handleProfilePicChange} className="hidden" accept="image/*" />
       {/* Tab Content */}
-      <div className="relative min-h-screen">
+      <div className="relative min-h-[100dvh]">
         {isTabLoading && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0b0b0b]/60 backdrop-blur-[2px] rounded-2xl">
             <LoadingSpinner size="md" message="ডেটা লোড হচ্ছে..." />
@@ -1860,7 +1860,7 @@ function ProfileTab({
     ];
 
     if (userData.facebookId) {
-      details.push({ label: 'Facebook ID', value: userData.facebookId, icon: Facebook });
+      details.push({ label: 'Facebook ID', value: userData.facebookId, icon: FacebookIcon as any });
     }
     if (userData.googleId) {
       details.push({ label: 'Google ID', value: userData.googleId, icon: Mail });

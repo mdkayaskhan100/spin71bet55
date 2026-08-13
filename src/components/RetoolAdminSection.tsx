@@ -71,6 +71,7 @@ export default function RetoolAdminSection({ showToast }: RetoolAdminSectionProp
   const [userSearchQuery, setUserSearchQuery] = useState('');
   const [txStatusFilter, setTxStatusFilter] = useState<'all' | 'completed' | 'pending' | 'failed'>('all');
   const [txMethodFilter, setTxMethodFilter] = useState<string>('all');
+  const [aiStatus, setAiStatus] = useState<any>(null);
 
   const addLog = (msg: string) => {
     const time = new Date().toLocaleTimeString();
@@ -170,8 +171,29 @@ export default function RetoolAdminSection({ showToast }: RetoolAdminSectionProp
     }
   };
 
+  const fetchAiStatus = async () => {
+    try {
+      const backend = getBackendUrl();
+      const token = await auth.currentUser?.getIdToken() || 'owner.css13';
+      const response = await fetch(`${backend}/api/admin/ai-status`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (response.ok) {
+        const json = await response.json();
+        setAiStatus(json);
+      }
+    } catch (e) {
+      console.warn("Failed to fetch AI status:", e);
+    }
+  };
+
   useEffect(() => {
     fetchData();
+    fetchAiStatus();
   }, []);
 
   const handleSimulateWebhook = async (customAmt?: string, customType?: 'deposit' | 'withdrawal', customGateway?: string) => {
@@ -219,6 +241,7 @@ export default function RetoolAdminSection({ showToast }: RetoolAdminSectionProp
       
       // Reload stats
       await fetchData(false);
+      await fetchAiStatus();
     } catch (err: any) {
       console.error('[Webhook Simulation]', err);
       showToast(err.message || 'Webhook failed to broadcast', 'error');
@@ -322,6 +345,59 @@ export default function RetoolAdminSection({ showToast }: RetoolAdminSectionProp
           >
             <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} />
           </button>
+        </div>
+      </div>
+
+      {/* AI & Services Health Status (নতুন যুক্ত করা এআই স্ট্যাটাস সেকশন) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-black/20 border border-white/5 backdrop-blur-xl rounded-3xl p-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className={`p-2 rounded-xl border ${
+              aiStatus?.gemini?.status === 'online' 
+                ? 'bg-blue-500/10 border-blue-500/20 text-blue-400' 
+                : 'bg-rose-500/10 border-rose-500/20 text-rose-400 animate-pulse'
+            }`}>
+              <Sparkles size={16} />
+            </div>
+            <div>
+              <p className="text-[10px] text-white/40 font-black uppercase tracking-widest leading-tight">Gemini AI Engine</p>
+              <h5 className="text-xs font-black text-white uppercase tracking-tight">
+                {aiStatus?.gemini?.status === 'online' ? 'Service Operational' : aiStatus?.gemini?.error || 'Service Offline'}
+              </h5>
+            </div>
+          </div>
+          <div className="text-right">
+            <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded ${
+              aiStatus?.gemini?.status === 'online' ? 'bg-blue-500/20 text-blue-400' : 'bg-rose-500/20 text-rose-400'
+            }`}>
+              {aiStatus?.gemini?.status || 'Unknown'}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-black/20 border border-white/5 backdrop-blur-xl rounded-3xl p-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className={`p-2 rounded-xl border ${
+              aiStatus?.openai?.status === 'configured' 
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' 
+                : 'bg-yellow-500/10 border-yellow-500/20 text-yellow-400'
+            }`}>
+              <Zap size={16} />
+            </div>
+            <div>
+              <p className="text-[10px] text-white/40 font-black uppercase tracking-widest leading-tight">OpenAI Fallback</p>
+              <h5 className="text-xs font-black text-white uppercase tracking-tight">
+                {aiStatus?.openai?.status === 'configured' ? 'Secondary Engine Ready' : 'Fallback Not Ready'}
+              </h5>
+            </div>
+          </div>
+          <div className="text-right">
+            <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded ${
+              aiStatus?.openai?.status === 'configured' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-yellow-500/20 text-yellow-400'
+            }`}>
+              {aiStatus?.openai?.status || 'Unknown'}
+            </span>
+          </div>
         </div>
       </div>
 

@@ -44,6 +44,23 @@ try {
 
 console.log("[Firebase] Firestore initialized successfully");
 
+// Validate Connection to Firestore (Skill Requirement)
+import { doc, getDocFromServer } from 'firebase/firestore';
+async function testConnection() {
+  try {
+    // Try to reach the backend explicitly to detect if user has internet/firewall issues
+    await getDocFromServer(doc(dbInstance, '_system_', 'ping'));
+    console.log("[Firebase] Backend connection verified.");
+  } catch (error: any) {
+    if (error.message?.includes('offline') || error.code === 'unavailable') {
+      console.warn("[Firebase] Backend unreachable. Operating in offline-first mode.");
+    } else {
+      console.warn("[Firebase] Connection check failed (expected if network is weak):", error.message);
+    }
+  }
+}
+testConnection();
+
 // Enable Multi-tab Offline Persistence caching to reduce database reading load by 80-90%
 if (typeof window !== 'undefined') {
   enableMultiTabIndexedDbPersistence(dbInstance)

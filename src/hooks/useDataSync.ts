@@ -3,7 +3,13 @@ import { doc, collection } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../services/firebase';
 import { onSnapshotWithRetry } from '../utils/firestoreUtils';
 
-export function useDataSync(db: any) {
+export function useDataSync(
+  db: any, 
+  userId?: string, 
+  balance?: number, 
+  setBalance?: (b: number) => void, 
+  setUserData?: (data: any) => void
+) {
   const [globalLogos, setGlobalLogos] = useState<Record<string, string>>({});
   const [globalNames, setGlobalNames] = useState<Record<string, string>>({});
   const [globalUrls, setGlobalUrls] = useState<Record<string, string>>({});
@@ -23,17 +29,24 @@ export function useDataSync(db: any) {
   const [welcomeBonus, setWelcomeBonus] = useState<number>(100);
   const [showFloatingChat, setShowFloatingChat] = useState<boolean>(true);
   
-  // Network status dependency to force re-sync
-  const [onlineStatus, setOnlineStatus] = useState<boolean>(navigator.onLine);
+  // Network status monitor with sync nonce to force re-subscribe to stuck listeners
+  const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [syncNonce, setSyncNonce] = useState<number>(0);
+  const [networkError, setNetworkError] = useState<string | null>(null);
 
   useEffect(() => {
     const handleOnline = () => {
-      console.log("[useDataSync] Browser online event detected, re-syncing...");
-      setOnlineStatus(true);
+      console.log("[NetworkMonitor] Browser back online. Forcing data re-sync...");
+      setIsOnline(true);
+      setNetworkError(null);
+      // Incrementing syncNonce forces all listeners with this dependency to re-subscribe
+      setSyncNonce(prev => prev + 1);
     };
+    
     const handleOffline = () => {
-      console.log("[useDataSync] Browser offline event detected");
-      setOnlineStatus(false);
+      console.log("[NetworkMonitor] Browser is offline. Syncing suspended.");
+      setIsOnline(false);
+      setNetworkError("ইন্টারনেট সংযোগ নেই। গেমিং কন্টেন্ট লোড হতে সমস্যা হতে পারে।");
     };
 
     window.addEventListener('online', handleOnline);
@@ -47,7 +60,9 @@ export function useDataSync(db: any) {
 
   // Real-time listener for app config to ensure logos and names are always synced
   useEffect(() => {
-    console.log("[useDataSync] Initializing real-time game_settings listener...");
+    if (!db || !isOnline) return;
+    
+    console.log(`[useDataSync] (Sync #${syncNonce}) Initializing real-time game_settings listener...`);
     
     const unsubscribe = onSnapshotWithRetry(collection(db, 'game_settings'), (snapshot) => {
       const logos: Record<string, string> = {};
@@ -77,14 +92,16 @@ export function useDataSync(db: any) {
       console.log("[useDataSync] Game settings synced real-time from Firestore");
     }, (err) => {
        handleFirestoreError(err, OperationType.GET, 'game_settings');
-    }, { name: 'GameSettingsSync' });
+    }, { name: `GameSettingsSync_${syncNonce}` });
 
     return () => unsubscribe();
-  }, [db, onlineStatus]);
+  }, [db, isOnline, syncNonce]);
 
   // Real-time listener for global images (app logo, etc.)
   useEffect(() => {
-    console.log("[useDataSync] Initializing real-time global_images listener...");
+    if (!db || !isOnline) return;
+    
+    console.log(`[useDataSync] (Sync #${syncNonce}) Initializing real-time global_images listener...`);
     
     const unsubscribe = onSnapshotWithRetry(collection(db, 'global_images'), (snapshot) => {
       const images: Record<string, string> = {};
@@ -98,14 +115,16 @@ export function useDataSync(db: any) {
       console.log("[useDataSync] Global images synced real-time from Firestore:", images);
     }, (err) => {
        handleFirestoreError(err, OperationType.GET, 'global_images');
-    }, { name: 'GlobalImagesSync' });
+    }, { name: `GlobalImagesSync_${syncNonce}` });
 
     return () => unsubscribe();
-  }, [db, onlineStatus]);
+  }, [db, isOnline, syncNonce]);
 
   // Real-time listener for metadata settings to ensure settings updates are hot-reloaded
   useEffect(() => {
-    console.log("[useDataSync] Initializing real-time metadata settings listener...");
+    if (!db || !isOnline) return;
+    
+    console.log(`[useDataSync] (Sync #${syncNonce}) Initializing real-time metadata settings listener...`);
     
     const unsubscribe = onSnapshotWithRetry(doc(db, 'metadata', 'settings'), (snapshot) => {
       if (snapshot.exists()) {
@@ -177,12 +196,45 @@ export function useDataSync(db: any) {
       }
     }, (err) => {
        handleFirestoreError(err, OperationType.GET, 'metadata/settings');
-    }, { name: 'MetadataSettingsSync' });
+    }, { name: `MetadataSettingsSync_${syncNonce}` });
 
     return () => unsubscribe();
-  }, [db, onlineStatus]);
+  }, [db, isOnline, syncNonce]);
+
+  // Integrity listener for balance synchronization (corrector for stale local state)
+  useEffect(() => {
+    if (!db || !isOnline || !userId || !setBalance || !setUserData) return;
+
+    const integrityInterval = setInterval(async () => {
+      try {
+        console.log(`[BalanceIntegrity] Running verification for user: ${userId}`);
+        const { getDoc, doc } = await import('firebase/firestore');
+        const userRef = doc(db, 'users', userId);
+        const snapshot = await getDoc(userRef);
+        
+        if (snapshot.exists()) {
+          const remoteBalance = snapshot.data().balance;
+          if (remoteBalance !== undefined && remoteBalance !== balance) {
+            console.warn(`[BalanceIntegrity] Discrepancy detected! Local: ${balance}, Remote: ${remoteBalance}. Syncing...`);
+            setBalance(remoteBalance);
+            setUserData((prev: any) => prev ? { ...prev, balance: remoteBalance } : prev);
+            localStorage.setItem('offline_balance_cache', remoteBalance.toString());
+          } else {
+            console.log(`[BalanceIntegrity] Balance is consistent: ${remoteBalance}`);
+          }
+        }
+      } catch (err) {
+        console.error("[BalanceIntegrity] Verification failed:", err);
+      }
+    }, 30000); // 30 seconds
+
+    return () => clearInterval(integrityInterval);
+  }, [db, isOnline, userId, balance, setBalance, setUserData]);
 
   return {
+    isOnline,
+    networkError,
+    syncNonce,
     globalLogos,
     setGlobalLogos,
     globalNames,

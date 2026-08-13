@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { games, PROVIDERS } from '../../constants/games';
 import { GAME_LOGO_URLS } from '../../constants/gameLogos';
 import { AdminPanelViewProps } from '../../types';
-import { Gamepad2, Search, Image as ImageIcon, Globe2, Save, ShieldAlert, Shield } from 'lucide-react';
+import { Gamepad2, Search, Image as ImageIcon, Globe, Save, ShieldAlert, Shield } from 'lucide-react';
 
 export default function GameManagement(props: AdminPanelViewProps) {
   const [selectedProvider, setSelectedProvider] = useState('ALL');
@@ -71,7 +71,7 @@ export default function GameManagement(props: AdminPanelViewProps) {
         </div>
 
         <div className="bg-black/25 border border-white/5 rounded-2xl p-4 flex items-center gap-3">
-          <Globe2 size={18} className="text-teal-400 shrink-0" />
+          <Globe size={18} className="text-teal-400 shrink-0" />
           <select
             value={selectedProvider}
             onChange={(e) => setSelectedProvider(e.target.value)}
@@ -79,7 +79,7 @@ export default function GameManagement(props: AdminPanelViewProps) {
           >
             <option value="ALL">All Providers</option>
             {PROVIDERS.map(p => (
-              <option key={p} value={p}>{p}</option>
+              <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
         </div>
@@ -105,8 +105,8 @@ export default function GameManagement(props: AdminPanelViewProps) {
               {filteredGames.map((g) => {
                 const config = parseConfig(props.globalOptions[g.id] || '');
                 const currentName = props.globalNames[g.id] || g.name;
-                const currentLogo = props.globalLogos[g.id] || GAME_LOGO_URLS[g.id] || g.logo;
-                const currentUrl = props.globalUrls[g.id] || g.iframeUrl;
+                const currentLogo = props.globalLogos[g.id] || GAME_LOGO_URLS[g.id] || g.image;
+                const currentUrl = props.globalUrls[g.id] || g.link;
 
                 return (
                   <tr key={g.id} className="text-sm font-medium hover:bg-white/5 transition-colors">

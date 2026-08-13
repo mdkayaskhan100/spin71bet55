@@ -6,6 +6,8 @@ import { getBackendUrl } from './config';
 import { SoundProvider } from './context/SoundContext';
 import { LanguageProvider } from './context/LanguageContext';
 import { motion, AnimatePresence } from 'motion/react';
+import { LoadingScreen } from './components/LoadingScreen';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { auth, getDb, switchToDefaultDb, getActiveUser, handleFirestoreError, OperationType } from './services/firebase';
 import { apiService } from './services/apiService';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -19,6 +21,7 @@ import {
 } from './utils/firestoreUtils';
 import { useFirebaseAuth } from './hooks/useFirebaseAuth';
 import { useDataSync } from './hooks/useDataSync';
+import { useApiStatus } from './hooks/useApiStatus';
 import SlotMachine from './components/SlotMachine/SlotMachine';
 import AviatorGame from './components/AviatorGame/AviatorGame';
 import DailyRewardPopup from "./components/ui/DailyRewardPopup";
@@ -103,6 +106,8 @@ function PageTransitionLoader() {
 
 export default function App() {
   const db = getDb();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   // Custom Hooks for Auth and Data Sync
   const {
@@ -161,7 +166,9 @@ export default function App() {
     setWelcomeBonus,
     showFloatingChat,
     setShowFloatingChat
-  } = useDataSync(db);
+  } = useDataSync(db, userData?.uid, balance, setBalance, setUserData);
+
+  const apiStatus = useApiStatus(120000); // Check every 2 minutes
 
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [showRegistrationSuccess, setShowRegistrationSuccess] = useState(false);
@@ -176,11 +183,38 @@ export default function App() {
     if (validTabs.includes(rawPath)) {
       return rawPath as any;
     }
-    if (rawPath === 'account') return 'profile';
+    if (rawPath === 'account' || rawPath === 'member') return 'profile';
     return 'home';
   });
 
+  // Sync activeTab with URL changes
+  useEffect(() => {
+    const rawPath = location.pathname.replace(/^\/+|\/$/g, '').split('/')[0] || 'home';
+    const validTabs: any[] = ['home', 'slot', 'aviator', 'profile', 'invite', 'deposit', 'withdraw', 'bonus', 'wallet', 'faq', 'leaderboard', 'terms', 'analytics', 'admin', 'settings', 'history', 'register', 'login', 'kyc', 'tournament'];
+    
+    if (rawPath === 'home' && location.pathname === '/') {
+      navigate('/home', { replace: true });
+      return;
+    }
+
+    if (rawPath === 'member' || rawPath === 'account') {
+      if (activeTab !== 'profile') setActiveTab('profile');
+    } else if (validTabs.includes(rawPath)) {
+      if (activeTab !== rawPath) setActiveTab(rawPath as any);
+    }
+  }, [location.pathname]);
+
+  // Sync URL with activeTab changes
+  useEffect(() => {
+    const displayPath = activeTab === 'profile' ? 'member' : activeTab;
+    if (location.pathname !== `/${displayPath}`) {
+      navigate(`/${displayPath}`);
+    }
+  }, [activeTab]);
+
   const [profileSubTab, setProfileSubTab] = useState<string>('dashboard');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [recentlyPlayed, setRecentlyPlayed] = useState<Game[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
@@ -215,35 +249,6 @@ export default function App() {
   const [showAutoLogoutWarning, setShowAutoLogoutWarning] = useState(false);
   const [autoLogoutCountdown, setAutoLogoutCountdown] = useState(60);
   const lastActivityTime = useRef<number>(Date.now());
-
-  const [isDomainBanned, setIsDomainBanned] = useState(false);
-
-  // Domain Security Guard: Enforces https://spin71bet.ai.studio as the sole authorized main domain.
-  // Bans and redirects traffic from any unauthorized domain.
-  useEffect(() => {
-    try {
-      const targetHost = "spin71bet.ai.studio";
-      const currentHost = window.location.hostname.toLowerCase();
-
-      // Authorized main host and dev/preview testing environments
-      const isAuthorizedMainHost = currentHost.includes("spin71bet.ai.studio");
-      const isAllowedDevHost = 
-        currentHost.includes("localhost") || 
-        currentHost.includes("127.0.0.1") || 
-        currentHost.includes("run.app") || 
-        currentHost.includes("web.app") || 
-        currentHost.includes("firebaseapp.com");
-
-      if (!isAuthorizedMainHost && !isAllowedDevHost) {
-        console.warn(`[Domain Security Guard] Unauthorized domain access attempt from: ${currentHost}. Redirecting to https://${targetHost}...`);
-        setIsDomainBanned(true);
-        const destination = `https://${targetHost}${window.location.pathname}${window.location.search}${window.location.hash}`;
-        window.location.replace(destination);
-      }
-    } catch (err) {
-      console.warn('[Domain Guard Error]', err);
-    }
-  }, []);
 
   // Google Services & SEO Metadata Loader: Dynamically fetches meta, verification tags, GA4 & GTM.
   useEffect(() => {
@@ -516,70 +521,88 @@ export default function App() {
 
   const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
 
+  // Sync URL with activeTab changes
   useEffect(() => {
-    const rawPath = window.location.pathname.replace(/^\/+|\/$/g, '').split('/')[0];
-    const validTabs: any[] = ['home', 'slot', 'aviator', 'profile', 'invite', 'deposit', 'withdraw', 'bonus', 'wallet', 'faq', 'leaderboard', 'terms', 'analytics', 'admin', 'settings', 'history', 'register', 'login', 'kyc', 'tournament'];
-    const tabToUse = validTabs.includes(rawPath) ? rawPath : 'home';
-
-    // Check if we are already dealing with our structured history (e.g., hot refresh)
-    if (!window.history.state || window.history.state.tab !== tabToUse) {
-      // Setup the initial trap state backwards
-      const displayPath = rawPath || (tabToUse === 'home' ? '' : tabToUse);
-      window.history.replaceState({ page: 'exit-trap' }, '', `/${displayPath}${window.location.search}`);
-      window.history.pushState({ page: 'tab', tab: tabToUse }, '', `/${displayPath}${window.location.search}`);
-    }
-
-    const handlePopState = (event: PopStateEvent) => {
-      const state = event.state;
-      
-      // Close any open full-screen overlays when back is pressed
-      setSelectedGame(null);
-      setShowLoginModal(false);
-      
-      if (state && state.page === 'exit-trap') {
-        setShowExitPopup(true);
-        // Put the state back so user doesn't actually exit yet
-        const currentPath = window.location.pathname.replace(/^\/+|$/g, '').split('/')[0] || 'home';
-        window.history.pushState({ page: 'tab', tab: currentPath }, '', `/${currentPath}`);
-      } else if (state && (state.tab || state.path)) {
-        const targetTab = state.tab || 'home';
-        setActiveTab(targetTab);
-        setShowExitPopup(false);
-      } else {
-        // Fallback
-        const path = window.location.pathname.replace(/^\/+|$/g, '').split('/')[0];
-        if (validTabs.includes(path)) {
-          setActiveTab(path === 'register' || path === 'login' ? 'home' : path as any);
-          if (path === 'register') {
-            setLoginModalMode('register');
-            setShowLoginModal(true);
-          } else if (path === 'login') {
-            setLoginModalMode('login');
-            setShowLoginModal(true);
-          }
-        } else {
-          setActiveTab('home');
-        }
-      }
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Synchronize URL pathname with activeTab state automatically
-  useEffect(() => {
-    const rawPath = window.location.pathname.replace(/^\/+|$/g, '').split('/')[0];
-    const getDisplayPath = (tab: string) => {
-      if (tab === 'profile') return 'account';
-      return tab;
-    };
+    let displayPath = activeTab === 'profile' ? 'member' : activeTab;
+    if (displayPath === 'admin') displayPath = 'owner.css';
     
-    if (rawPath !== getDisplayPath(activeTab)) {
-      const displayPath = getDisplayPath(activeTab);
-      window.history.pushState({ page: 'tab', tab: activeTab }, '', `/${displayPath}${window.location.search}`);
+    if (location.pathname !== `/${displayPath}`) {
+      navigate(`/${displayPath}`);
     }
-  }, [activeTab]);
+    
+    // Scroll to top on route change
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    
+    // Dynamic Page Titles and Meta Descriptions
+    const metaData: Record<string, { title: string; description: string }> = {
+      home: { title: 'SPIN71 BET✨ | Official Home', description: 'Bangladesh\'s leading online gaming platform. Play slots, aviator and live casino.' },
+      member: { title: 'My Account | SPIN71 BET', description: 'Manage your profile, balance, and transaction history securely.' },
+      profile: { title: 'My Account | SPIN71 BET', description: 'Manage your profile, balance, and transaction history securely.' },
+      admin: { title: 'Admin Control Center | SPIN71 BET', description: 'System administration and management panel.' },
+      'owner.css': { title: 'System Styles | SPIN71 BET', description: 'Global system stylesheets and configurations.' },
+      bonus: { title: 'Exclusive Bonuses | SPIN71 BET', description: 'Claim daily rewards, login bonuses and referral commissions.' },
+      aviator: { title: 'Aviator Pro Game | SPIN71 BET', description: 'Play the #1 crash game in Bangladesh with high multipliers.' },
+      slot: { title: 'Premium Slots | SPIN71 BET', description: 'Explore hundreds of premium slot games from top providers.' },
+      deposit: { title: 'Fast Deposit | SPIN71 BET', description: 'Safe and instant deposit options via bKash, Nagad, and Rocket.' },
+      withdraw: { title: 'Secure Withdrawal | SPIN71 BET', description: 'Withdraw your winnings instantly to your mobile wallet.' },
+      invite: { title: 'Refer & Earn | SPIN71 BET', description: 'Invite friends and earn lifetime commissions on their activity.' },
+      wallet: { title: 'My Wallet | SPIN71 BET', description: 'Manage your funds and track your betting wallet.' },
+      faq: { title: 'Support & Help | SPIN71 BET', description: 'Get answers to common questions and contact our 24/7 support.' },
+      leaderboard: { title: 'Top Winners | SPIN71 BET', description: 'Check the highest winning players and top gainers.' },
+      history: { title: 'Transaction History | SPIN71 BET', description: 'Track all your bets, deposits, and withdrawal statuses.' }
+    };
+
+    const currentMeta = metaData[displayPath] || { title: 'SPIN71 BET✨ - Best Online Casino', description: 'Official SPIN71 BET platform.' };
+    document.title = currentMeta.title;
+    
+    // Update Meta Description with safety check
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) {
+      metaDesc.setAttribute('content', currentMeta.description);
+    } else {
+      const newMeta = document.createElement('meta');
+      newMeta.name = "description";
+      newMeta.content = currentMeta.description;
+      document.head.appendChild(newMeta);
+    }
+  }, [activeTab, location.pathname]);
+
+  useEffect(() => {
+    const rawPath = location.pathname.replace(/^\/+|$/g, '').split('/')[0] || 'home';
+    const validTabs: any[] = ['home', 'slot', 'aviator', 'profile', 'invite', 'deposit', 'withdraw', 'bonus', 'wallet', 'faq', 'leaderboard', 'terms', 'analytics', 'owner.css', 'settings', 'history', 'register', 'login', 'kyc', 'tournament'];
+    
+    if (location.pathname === '/') {
+      navigate('/home', { replace: true });
+      return;
+    }
+
+    if (rawPath === 'member' || rawPath === 'account') {
+      if (activeTab !== 'profile') setActiveTab('profile');
+    } else if (rawPath === 'admin' || rawPath === 's71-admin') {
+      // Redirect old admin paths to new owner.css path
+      navigate('/owner.css', { replace: true });
+    } else if (validTabs.includes(rawPath)) {
+      const tabName = rawPath === 'owner.css' ? 'admin' : rawPath;
+      if (activeTab !== tabName) setActiveTab(tabName as any);
+    } else {
+      // Fallback for unknown routes (404 handling)
+      navigate('/home', { replace: true });
+    }
+  }, [location.pathname]);
+
+  // Network status monitoring
+  useEffect(() => {
+    const handleOnline = () => showToast("ইন্টারনেট সংযুক্ত হয়েছে", "success");
+    const handleOffline = () => showToast("ইন্টারনেট সংযোগ বিচ্ছিন্ন। অফলাইন মোড সক্রিয়।", "error");
+    
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (isLoggedIn && (activeTab === 'login' || activeTab === 'register')) {
@@ -605,13 +628,6 @@ export default function App() {
 
     if (tab === activeTab) return;
 
-    const getDisplayPath = (t: string) => {
-      if (t === 'profile') return 'account';
-      return t;
-    };
-    const displayPath = getDisplayPath(tab);
-    window.history.pushState({ page: 'tab', tab: tab }, '', `/${displayPath}${window.location.search}`);
-    
     // Switch the tab instantly
     setActiveTab(tab);
     
@@ -1713,49 +1729,21 @@ export default function App() {
   }
 
   if ((isDataLoading || isInitialLoading) && !showRegistrationSuccess) {
-    return (
-      <GlobalLoader 
-        message="স্পিন৭১ বেট লোড হচ্ছে..." 
-        subMessage="আপনার অ্যাকাউন্ট প্রস্তুত করা হচ্ছে" 
-        type="data" 
-        appLogo={globalImages['app_logo'] || ''}
-        onComplete={() => {
-          setIsInitialLoading(false);
-          setIsDataLoading(false);
-        }}
-        onRetry={() => {
-          setIsInitialLoading(true);
-          setIsDataLoading(true);
-          setDbStatus('testing');
-          loadAllAppConfig();
-        }}
-        showRetry={dbStatus === 'error'}
-      />
-    );
+    return <LoadingScreen />;
   }
 
-  if (isDomainBanned) {
-    return (
-      <div className="fixed inset-0 z-[99999] bg-[#070d14] flex flex-col items-center justify-center p-6 text-center select-none font-sans">
-        <div className="w-20 h-20 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-500 mb-5 animate-pulse">
-          <ShieldAlert size={48} />
-        </div>
-        <h1 className="text-white text-2xl font-black uppercase tracking-wider mb-2">
-          এক্সেস ব্লক করা হয়েছে (Access Banned)
-        </h1>
-        <p className="text-gray-300 text-sm max-w-md leading-relaxed mb-6">
-          এই লিংক বা ডোমেইনটি আমাদের অনুমোদিত তালিকার বাইরে। নিরাপত্তার স্বার্থে এটি ব্লক করা হয়েছে।
-          অনুগ্রহ করে SPIN71 BET এর অফিসিয়াল মেইন ওয়েবসাইট ব্যবহার করুন:
-        </p>
-        <a
-          href="https://spin71bet.ai.studio"
-          className="bg-gradient-to-r from-emerald-500 to-emerald-600 text-white font-black text-sm uppercase px-8 py-3.5 rounded-xl shadow-lg hover:from-emerald-600 hover:to-emerald-700 transition-all flex items-center gap-2 tracking-wider"
-        >
-          অফিসিয়াল ওয়েবসাইটে যান (spin71bet.ai.studio)
-        </a>
-      </div>
-    );
-  }
+  const handleSharePage = () => {
+    const url = window.location.href;
+    if (navigator.share) {
+      navigator.share({
+        title: document.title,
+        url: url
+      }).catch(() => {});
+    } else {
+      navigator.clipboard.writeText(url);
+      showToast('Link copied to clipboard!', 'success');
+    }
+  };
 
   const handleOpenLogin = (mode: 'login' | 'register' = 'login') => {
     setLoginModalMode(mode);
@@ -1766,7 +1754,7 @@ export default function App() {
     <ErrorBoundary>
     <LanguageProvider>
       <SoundProvider>
-        <div className={`w-full bg-[var(--bg-main)] min-h-[100dvh] relative overflow-x-hidden font-sans text-[var(--text-main)] ${activeTab === 'profile' ? '' : 'pb-16 safe-top'} flex flex-col transition-colors duration-300`}>
+        <div className={`w-full bg-[var(--bg-main)] min-h-[100dvh] relative overflow-x-hidden font-sans text-[var(--text-main)] ${activeTab === 'profile' ? '' : 'safe-bottom-padding safe-top'} flex flex-col transition-colors duration-300`}>
           <PWAInstallBanner 
             deferredPrompt={deferredPrompt} 
             onInstall={triggerImmediatePwaInstall}
@@ -2347,13 +2335,69 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.3 }}
-              className="w-full min-h-screen bg-black pb-20"
+              className="w-full min-h-screen bg-[#0d1a29] pb-20"
             >
-              {isAdmin ? (
+              {!isAdminAuthenticated ? (
+                <div className="flex min-h-screen items-center justify-center p-4">
+                  <motion.div 
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="w-full max-w-md rounded-2xl border border-yellow-500/20 bg-[#162a3d] p-8 shadow-2xl"
+                  >
+                    <div className="mb-6 text-center">
+                      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-yellow-500/10">
+                        <Shield className="h-8 w-8 text-yellow-500" />
+                      </div>
+                      <h2 className="text-2xl font-bold text-white uppercase italic tracking-tighter">System Console</h2>
+                      <p className="mt-2 text-sm text-gray-400">Enter secure access key to continue</p>
+                    </div>
+                    
+                    <div className="space-y-4">
+                      <div className="relative">
+                        <input
+                          type="password"
+                          value={adminPassword}
+                          onChange={(e) => setAdminPassword(e.target.value)}
+                          placeholder="Secret Access Key"
+                          className="w-full rounded-xl border border-white/10 bg-black/40 p-4 text-center text-white placeholder-gray-500 outline-none transition-all focus:border-yellow-500/50"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && adminPassword === 'kayasx3') {
+                              setIsAdminAuthenticated(true);
+                              showToast('Access Granted', 'success');
+                            } else if (e.key === 'Enter') {
+                              showToast('Invalid Access Key', 'error');
+                            }
+                          }}
+                        />
+                      </div>
+                      <button
+                        onClick={() => {
+                          if (adminPassword === 'kayasx3') {
+                            setIsAdminAuthenticated(true);
+                            showToast('Access Granted', 'success');
+                          } else {
+                            showToast('Invalid Access Key', 'error');
+                          }
+                        }}
+                        className="w-full rounded-xl bg-gradient-to-r from-yellow-500 to-yellow-600 p-4 font-black text-black shadow-lg shadow-yellow-500/20 transition-all hover:brightness-110 active:scale-95"
+                      >
+                        AUTHENTICATE
+                      </button>
+                      <button 
+                        onClick={() => handleTabChange('home')}
+                        className="w-full text-center text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                      >
+                        Return to Home
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              ) : (
                 <AdminPanelView
                   onBack={() => handleTabChange('home')}
                   showToast={showToast}
                   userData={userData}
+                  apiStatus={apiStatus}
                   globalLogos={globalLogos}
                   globalNames={globalNames}
                   globalUrls={globalUrls}
@@ -2384,25 +2428,6 @@ export default function App() {
                   onAddUser={handleAddUser}
                   globalImages={globalImages}
                 />
-              ) : isDataLoading ? (
-                <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
-                  <div className="w-10 h-10 border-4 border-teal-500/30 border-t-teal-400 rounded-full animate-spin mb-4" />
-                  <p className="text-gray-400 font-medium">অ্যাডমিন অনুমতি যাচাই করা হচ্ছে...</p>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center max-w-md mx-auto">
-                  <Shield size={64} className="text-rose-500 mb-4 animate-bounce" />
-                  <h2 className="text-2xl font-bold text-white mb-2">অ্যাক্সেস সংরক্ষিত</h2>
-                  <p className="text-gray-400 text-sm mb-6">
-                    অ্যাডমিন প্যানেলে প্রবেশের অনুমতি আপনার অ্যাকাউন্টে নেই। অনুগ্রহ করে অ্যাডমিন একাউন্টে লগইন করুন।
-                  </p>
-                  <button
-                    onClick={() => handleTabChange('home')}
-                    className="px-6 py-3 bg-gradient-to-r from-teal-500 to-emerald-600 text-black font-bold rounded-xl shadow-lg hover:brightness-110 transition-all"
-                  >
-                    Home এ ফিরে যান
-                  </button>
-                </div>
               )}
             </motion.div>
           )}

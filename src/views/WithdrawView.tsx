@@ -269,7 +269,7 @@ export default function WithdrawView({
   const bankCards = userData?.bankCards || [];
 
   return (
-    <div className="min-h-screen bg-[#13615e] pb-24">
+    <div className="min-h-[100dvh] bg-[#13615e] pb-24">
       {/* Header */}
       <div className="bg-[#1a7a76] p-4 flex items-center gap-4 sticky top-0 z-50 shadow-lg">
         <button 

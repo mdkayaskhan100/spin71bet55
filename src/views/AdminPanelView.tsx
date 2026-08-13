@@ -142,6 +142,13 @@ interface AdminPanelViewProps {
   globalImages: Record<string, string>;
   updateGlobalImage: (key: string, url: string) => Promise<void>;
   onAddUser: (user: any) => Promise<void>;
+  apiStatus: {
+    statuses: any[];
+    loading: boolean;
+    lastUpdate: Date | null;
+    isAnyDown: boolean;
+    refresh: () => Promise<void>;
+  };
 }
 
 const AdminInput = ({ value, onSave, ...props }: any) => {
@@ -171,7 +178,7 @@ const AdminTextarea = ({ value, onSave, ...props }: any) => {
 };
 
 export default function AdminPanelView(props: AdminPanelViewProps) {
-  const { onBack, showToast, userData } = props;
+  const { onBack, showToast, userData, apiStatus } = props;
   const [activeTab, setActiveTab] = useState<'dashboard' | 'users' | 'deposits' | 'withdrawals' | 'games' | 'settings' | 'promo' | 'referrals' | 'support' | 'notifications' | 'maintenance' | 'logs' | 'retool' | 'notices' | 'seo' | 'server-control' | 'developer-api'>('dashboard');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -646,6 +653,7 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Main' },
+    { id: 'developer-api', label: 'Developer API & Access', icon: Code, group: 'Main' },
     { id: 'retool', label: 'Admin Data', icon: Database, group: 'Main' },
     { id: 'users', label: 'Users', icon: Users, group: 'Management' },
     { id: 'deposits', label: 'Deposits', icon: Wallet, badge: pendingDeposits.length, group: 'Financial' },
@@ -660,8 +668,7 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
     { id: 'seo', label: 'SEO Control', icon: Globe, group: 'Settings' },
     { id: 'maintenance', label: 'Maintenance', icon: Trash, group: 'Settings' },
     { id: 'logs', label: 'System Logs', icon: TerminalSquare, group: 'Settings' },
-    { id: 'server-control', label: 'Server Control', icon: Cpu, group: 'Settings' },
-    { id: 'developer-api', label: 'Developer API', icon: Code, group: 'Settings' }
+    { id: 'server-control', label: 'Server Control', icon: Cpu, group: 'Settings' }
   ];
 
   const groups = ['Main', 'Management', 'Financial', 'Communication', 'Settings'];
@@ -791,8 +798,22 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
                 {navItems.find(i => i.id === activeTab)?.label}
               </h1>
               <div className="flex items-center gap-2 mt-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[10px] font-bold text-emerald-500 uppercase tracking-widest">System Live</span>
+                {apiStatus && (
+                  <div 
+                    className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${
+                      apiStatus.isAnyDown 
+                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-400' 
+                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                    }`}
+                  >
+                    <div className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                      apiStatus.isAnyDown ? 'bg-rose-500' : 'bg-emerald-500'
+                    }`} />
+                    <span className="text-[10px] font-bold uppercase tracking-wider">
+                      {apiStatus.isAnyDown ? 'API Offline' : 'Systems Online'}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -839,6 +860,7 @@ export default function AdminPanelView(props: AdminPanelViewProps) {
                   users={users} 
                   transactions={transactions} 
                   bannerClicks={bannerClicks} 
+                  apiStatus={apiStatus}
                   onAdjustBalance={handleAdjustBalance}
                   onApproveTrx={handleApproveTrx}
                   onRejectTrx={handleRejectTrx}

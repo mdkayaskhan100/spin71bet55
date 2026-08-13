@@ -358,7 +358,7 @@ export default function InviteView({
                          <Send size={22} />
                        </button>
                        <button onClick={() => shareToSocial('facebook')} className="flex-1 bg-[#1877F2]/10 border border-[#1877F2]/20 text-[#1877F2] p-4 rounded-2xl flex items-center justify-center shadow-lg active:scale-95 transition-all">
-                         <Facebook size={22} />
+                         <FacebookIcon size={22} />
                        </button>
                     </div>
                   </div>

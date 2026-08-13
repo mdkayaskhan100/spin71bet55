@@ -254,7 +254,7 @@ export default function HomeView({
   };
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 overflow-x-hidden pb-20">
+    <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 overflow-x-hidden pb-20 min-h-[100dvh]">
       {/* Main Header - SPIN71BET1 Style */}
       <header className="flex items-center justify-between px-4 py-3 bg-[#0d1a29] sticky top-0 z-[110] border-b border-[#1e3a5f] shadow-lg backdrop-blur-md">
         <div className="flex items-center gap-3">

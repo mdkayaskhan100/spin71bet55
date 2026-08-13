@@ -35,7 +35,7 @@ const BottomNav: React.FC<BottomNavProps> = ({ activeTab, onTabChange, onToggleN
   }
 
   return (
-    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#14253a] border-t border-[#1e3a5f] shadow-[0_-4px_20px_rgba(0,0,0,0.3)] z-50">
+    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-[#14253a] border-t border-[#1e3a5f] shadow-[0_-4px_20px_rgba(0,0,0,0.3)] z-50 pb-[env(safe-area-inset-bottom)]">
       <div className="flex justify-around items-center h-16">
         {tabs.map((tab) => (
           <button

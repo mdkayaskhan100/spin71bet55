@@ -369,7 +369,7 @@ export default function DepositView({
 
   if (isInitialLoading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-[#111] relative select-none font-sans overflow-hidden">
+      <div className="flex flex-col items-center justify-center min-h-[100dvh] bg-[#111] relative select-none font-sans overflow-hidden">
         {/* Luxury Background Graphics */}
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(33,129,125,0.15)_0%,transparent_70%)]" />
         <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-[#21817d]/30 to-transparent" />
@@ -451,7 +451,7 @@ export default function DepositView({
 
   if (showHistory) {
     return (
-      <div className="flex flex-col min-h-screen bg-[#111] font-sans text-white relative">
+      <div className="flex flex-col min-h-[100dvh] bg-[#111] font-sans text-white relative">
         <header className="bg-[#1a1a1a] border-b border-white/5 p-4 flex items-center justify-between sticky top-0 z-50">
           <div className="flex items-center gap-4 w-full relative">
             <button 
@@ -559,7 +559,7 @@ export default function DepositView({
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#111] font-sans text-white select-none">
+    <div className="flex flex-col min-h-[100dvh] bg-[#111] font-sans text-white select-none">
       {/* Header */}
       <header className="bg-[#161616] border-b border-white/5 p-4 flex items-center justify-between sticky top-0 z-50">
         <div className="flex items-center gap-4 w-full relative">
